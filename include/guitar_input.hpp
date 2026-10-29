@@ -28,4 +28,14 @@ inline std::uint8_t wiiGuitarFrets(std::uint64_t buttons) {
             frets |= 1u << i;
     return frets;
 }
+// Shared by solo and every multiplayer seat. Guitar frets never double as
+// strum/open/star-power buttons; the strum bar is normalized D-pad up/down.
+struct PlayActions {
+    bool strum, open, power;
+};
+inline PlayActions playActions(bool guitar, std::uint64_t pressed) {
+    const bool a = !guitar && (pressed & (1ull << 1));
+    return {bool(pressed & ((1ull << 11) | (1ull << 12))) || a,
+            a, bool(pressed & (1ull << (guitar ? 4 : 3)))};
+}
 } // namespace fret

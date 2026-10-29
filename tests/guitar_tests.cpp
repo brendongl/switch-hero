@@ -82,6 +82,6 @@ int main() {
     report.fill(255);
     auto absent = fret::decodeWiiGuitar(report.data(), 6);
     check(!absent.frets && !absent.right && absent.whammy == 0, "unavailable extension");
-    check(!fret::wiiGuitarFrets((1ull << 3) | (1ull << 6) | (1ull << 11)), "actions aren't frets");
+    check(!fret::wiiGuitarFrets((1ull << 4) | (1ull << 6) | (1ull << 11)), "actions aren't frets");
     std::cout << "Wii guitar input tests passed\n";
 }

@@ -2275,7 +2275,7 @@ int main(int argc, char **argv) {
             } else
                 escapeStart = 0;
             // While calibration is taking taps the guitar is an instrument, not a menu.
-            bool guitarMenu = settings.wiiGuitar && screen != Screen::Playing &&
+            bool guitarMenu = settings.wiiGuitar && screen != Screen::Playing && screen != Screen::Countdown &&
                               !(screen == Screen::Calibrate && !calibration.done());
             accept = accept || (guitarMenu && press(wiiGuitarBindings[0]));
             back = back || (guitarMenu && press(wiiGuitarBindings[1]));
@@ -3023,19 +3023,20 @@ int main(int argc, char **argv) {
                         const uint64_t held = controller.read(settings.wiiGuitar, true, &seatStamp, seat);
                         const uint64_t hit = held & ~previousSeatButtons[seat];
                         previousSeatButtons[seat] = held;
-                        uint8_t seatFrets = settings.wiiGuitar && seat == 0 ? wiiGuitarFrets(held) : 0;
-                        if (!(settings.wiiGuitar && seat == 0))
+                        uint8_t seatFrets = settings.wiiGuitar ? wiiGuitarFrets(held) : 0;
+                        if (!settings.wiiGuitar)
                             for (int f = 0; f < 5; ++f)
                                 if (held & bit(settings.bindings[size_t(f)]))
                                     seatFrets |= uint8_t(1 << f);
-                        if (hit & bit(3))
+                        const auto actions = playActions(settings.wiiGuitar, hit);
+                        if (actions.power)
                             (*multi)[i].activate();
                         // Kept for the render: the highway lights the fret a
                         // player is holding from this, so without it their
                         // buttons only lit when a note was actually judged.
                         seatFretsNow[i] = seatFrets;
                         auto &p = (*multi)[i];
-                        p.update(time, seatFrets, bool(hit & bit(1)), bool(hit & bit(1)),
+                        p.update(time, seatFrets, actions.strum, actions.open,
                                  seatPressTime(time, seatStamp));
                         // One screech per fumble, and the rate limit is shared:
                         // four players dropping notes at once would otherwise
@@ -3128,20 +3129,21 @@ int main(int argc, char **argv) {
                 }
             } else if (screen == Screen::Playing) {
                 double time = songTime();
-                if (pause || back) {
+                if (pause || (!settings.wiiGuitar && back) || key(SDL_SCANCODE_ESCAPE)) {
                     frozen = time;
                     audio.pause(true);
                     audio.playSfx(Sfx::Back);
                     screen = Screen::Paused;
                 } else {
-                    if (press(3) || key(SDL_SCANCODE_LSHIFT))
+                    const auto actions = playActions(settings.wiiGuitar, pressed);
+                    if (actions.power || key(SDL_SCANCODE_LSHIFT))
                         session->activate();
                     // On a keyboard, holding W wobbles a virtual bar.
                     if (keys[SDL_SCANCODE_W])
                         whammyInput = float(.5 + .5 * std::sin(now() * 25));
                     session->whammy(whammyInput, time);
-                    session->update(time, frets, up || down || press(1) || key(SDL_SCANCODE_SPACE),
-                                    press(1) || key(SDL_SCANCODE_SPACE), pressTime(time));
+                    session->update(time, frets, actions.strum || key(SDL_SCANCODE_UP) || key(SDL_SCANCODE_DOWN) || key(SDL_SCANCODE_SPACE),
+                                    actions.open || key(SDL_SCANCODE_SPACE), pressTime(time));
                     if (time < runStart) {
                         // Count the song (or the practice loop) in with drumstick clicks.
                         const int count = int(std::ceil(runStart - time));

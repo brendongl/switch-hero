@@ -3,6 +3,7 @@
 // leakage: one player's press, combo, star power or rock meter reaching another.
 // These tests interleave players deliberately to catch exactly that.
 #include "game.hpp"
+#include "guitar_input.hpp"
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
@@ -42,6 +43,32 @@ int main() {
         song.tracks.push_back(runOf(20, 3));
         song.tracks.push_back(runOf(20, 0));
 
+        {
+            // Replay normalized guitar buttons for all four seats, including
+            // repeated notes on a held fret and open notes in both directions.
+            Track chart = runOf(4, 3);
+            chart.notes[0].mask = chart.notes[1].mask = 1;
+            chart.notes[2].mask = chart.notes[3].mask = 32;
+            std::vector<const Track *> tracks(4, &chart);
+            MultiSession m(song, tracks, 1);
+            for (auto &p : m.players) p.gamepadMode = false;
+            const auto greenOnly = playActions(true, 1ull << 1);
+            check(!greenOnly.strum && !greenOnly.open, "green is a fret, not a strum");
+            check(!playActions(true, 1ull << 3).power, "yellow must not activate star power");
+            check(playActions(true, 1ull << 4).power, "guitar Minus activates star power");
+            for (auto &p : m.players) {
+                p.update(-.2, 1, greenOnly.strum, greenOnly.open);
+                check(p.hits == 0, "holding green before the strum scores nothing");
+                for (int n = 0; n < 4; ++n) {
+                    const auto action = playActions(true, 1ull << (n % 2 ? 12 : 11));
+                    p.update(n * .1, n < 2 ? wiiGuitarFrets(1ull << 1) : 0,
+                             action.strum, action.open);
+                }
+                check(p.hits == 4, "each guitar hits repeated frets and open notes with up/down strums");
+            }
+            check(playActions(false, 1ull << 1).open, "normal pad keeps A open-note input");
+            check(playActions(false, 1ull << 3).power, "normal pad keeps X star power");
+        }
         {
             // Four players, same track. Only player two plays; nobody else moves.
             std::vector<const Track *> tracks(4, &song.tracks[0]);
