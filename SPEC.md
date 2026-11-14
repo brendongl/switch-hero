@@ -1,5 +1,5 @@
 # Switch Hero Online Leaderboard — Spec
-_Updated: 2026-11-14 · Status: agreed_
+_Updated: 2026-11-14 · Status: built (not deployed)_
 
 ## What & why
 Cafe customers playing Switch Hero (our Clone Hero-style game on the cafe Switches) can, if they choose,
@@ -50,8 +50,24 @@ This is a permanent leaderboard, separate from the monthly prize contest, though
 - "Official CH setlists" = the free official Clone Hero setlists on Chorus. I'll confirm the exact track list before installing.
 
 ## Open questions
-- None blocking.
+- [NEEDS ANSWER] Official Clone Hero setlist: the 30 tracks ship only inside Clone Hero as encrypted .srb files and are
+  not on Chorus. Which songs should seed the boards instead?
+- [NEEDS ANSWER] Go-ahead to push snp-site (bridge/1571110048652984391) and roll the build out to the cafe Switches.
+
+## Build check (2026-11-14, Fox + dev server)
+1 ✅ QR → link → "SAVED #1 · first on this song · new personal best · #1 overall" on Fox's results screen.
+2 ✅ No score row before the scan; leaving the results screen drops the run and closes the code on the server.
+3 ✅ Signed-in runs auto-save (no QR); log out on results (orange fret) and on quit closes the session server-side;
+   "saving to NAME" + LOG OUT on the difficulty screen. ⚠️ Lobby account row not seen (Fox undocked).
+4 ⚠️ Multiplayer per-player QR/save built; not hardware-tested (needs a docked console + 2 controllers).
+5 ✅ Per-song page · 6 ✅ Overall page (desktop + phone screenshots).
+7 ❌ Blocked: see open question.
+8 ✅ Admin search/add (seed script used the same add path) + tools/sync_ranked.py installed a Chorus chart on Fox
+   after checking its chart hash. ⚠️ Admin page not driven while signed in.
+9 ✅ Server down → "saved on the Switch" + SD pending file → uploaded ~20 s after the server came back.
+10 ✅ All of the above on Fox via remote input (test autoplay hook), except multiplayer.
 
 ## Changelog
 - 2026-11-14: created.
 - 2026-11-14: agreed; signed-in players auto-save every song, with in-game Log out (Brendon).
+- 2026-11-14: built and checked on Fox; idle sign-out after 30 min; runs on a lenient hit window or No fail are not saved.
