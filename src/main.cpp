@@ -1693,6 +1693,14 @@ int main(int argc, char **argv) {
         online::Service::get().init("online");
 #endif
         auto &net = online::Service::get();
+        // Hardware test hook: with online/autoplay.test on the card, single
+        // player plays itself (every note hit), so the online flow can be
+        // driven remotely. No customer can create that file.
+#ifdef __SWITCH__
+        const bool testAutoplay = fs::exists(home + "/online/autoplay.test");
+#else
+        const bool testAutoplay = fs::exists("online/autoplay.test");
+#endif
         std::map<std::string, std::string> chartHashes; // chart fingerprint by song folder
         auto hashOf = [&](const Song &s) -> std::string {
             const std::string key = s.folder.string();
@@ -1756,10 +1764,18 @@ int main(int argc, char **argv) {
         // top-centre is (cx, y). `qrSize` 0 leaves the QR out (no room).
         auto onlinePanel = [&](int slot, float cx, float y, float w, float qrSize, bool showCode, double ui) {
             const auto v = net.view(slot);
+            // One centred line per '\n'.
             auto line = [&](float yy, const std::string &s, float size, SDL_Color c) {
                 auto st = body(size, c);
                 st.align = Align::Center, st.maxWidth = w;
-                text(cx, yy, s, st);
+                size_t from = 0;
+                for (;;) {
+                    const size_t nl = s.find('\n', from);
+                    text(cx, yy, s.substr(from, nl == std::string::npos ? std::string::npos : nl - from), st);
+                    if (nl == std::string::npos)
+                        break;
+                    from = nl + 1, yy += size + 5;
+                }
             };
             const SDL_Color gold{255, 214, 84, 255};
             switch (v.save) {
@@ -1767,8 +1783,12 @@ int main(int argc, char **argv) {
                 if (v.state == online::Slot::WaitingScan && qrSize > 0) {
                     line(y, tr("SCAN TO SAVE"), 15, ink::acid);
                     drawQr(v, cx - qrSize / 2, y + 22, qrSize);
-                    if (showCode)
-                        line(y + 28 + qrSize, tr("or sipnplay.cafe/hs  {}", v.code), 14, ink::dim);
+                    if (showCode) {
+                        line(y + 28 + qrSize, tr("or type this code at\nsipnplay.cafe/hs"), 13, ink::dim);
+                        auto code = stencil(24, ink::white, ink::dim);
+                        code.align = Align::Center;
+                        text(cx, y + 66 + qrSize, v.code, code);
+                    }
                 } else if (v.state == online::Slot::Failed)
                     line(y, tr("online save unavailable ({})", v.error), 14, ink::faint);
                 else
@@ -2075,7 +2095,7 @@ int main(int argc, char **argv) {
         // Fresh run state shared by a whole song and each practice loop.
         auto newRun = [&]() {
             session = std::make_unique<Session>(*song, song->tracks[trackIndex]);
-            session->gamepadMode = settings.gamepad && !settings.wiiGuitar;
+            session->gamepadMode = (settings.gamepad && !settings.wiiGuitar) || testAutoplay;
             session->noFail = settings.noFail || practiceMode;
             session->window = Session::windowFor(session->track->difficulty, settings.hitWindow);
             if (practiceMode)
@@ -3302,6 +3322,20 @@ int main(int argc, char **argv) {
                     if (keys[SDL_SCANCODE_W])
                         whammyInput = float(.5 + .5 * std::sin(now() * 25));
                     session->whammy(whammyInput, time);
+                    if (testAutoplay) {
+                        uint8_t held = 0;
+                        bool open = false;
+                        for (const auto &n : session->track->notes) {
+                            if (std::abs(n.time - time) < .02) {
+                                open = open || n.mask == 32;
+                                held |= n.mask & 31;
+                            }
+                            for (int l = 0; l < 5; ++l)
+                                if ((n.mask & (1 << l)) && n.time <= time && time < n.end[size_t(l)])
+                                    held |= uint8_t(1 << l);
+                        }
+                        session->update(time, held, false, open);
+                    } else
                     session->update(time, frets, actions.strum || key(SDL_SCANCODE_UP) || key(SDL_SCANCODE_DOWN) || key(SDL_SCANCODE_SPACE),
                                     actions.open || key(SDL_SCANCODE_SPACE), pressTime(time));
                     if (time < runStart) {

@@ -1,12 +1,14 @@
 #include "online.hpp"
 
 #include "json.hpp"
+#include "netinit.hpp"
 #include "qrcodegen.hpp"
 #include "sha256.hpp"
 
 #include <curl/curl.h>
 
 #include <array>
+#include <cctype>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -54,15 +56,20 @@ struct Http {
     json body = json::object();
     std::string error;
 };
+std::string lower(std::string s) {
+    for (auto &c : s)
+        c = char(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
 // What the player reads when a save is refused.
 std::string reason(const std::string &error) {
     if (error == "unranked_song")
         return "this song is not on the leaderboard";
     if (error == "session_signed_out" || error == "session_expired" || error == "not_linked")
-        return "signed out - scan again to save";
+        return "signed out\nscan again to save";
     if (error == "off_site")
         return "only saves at Sip n Play";
-    return error.empty() ? "could not save" : error;
+    return "could not save (" + (error.empty() ? std::string("error") : error) + ")";
 }
 
 } // namespace
@@ -98,12 +105,14 @@ struct Service::Impl {
     mutable std::mutex mx; // guards slots and ranked
     std::array<SlotData, maxSlots> slots;
     std::set<std::string> rankedHashes;
+    bool rankedKnown = false; // list loaded from the server or the card copy
+    std::atomic<bool> songsFailed{false};
 
     CURL *curl = nullptr;
     std::atomic<double> clockOffset{0};
     std::atomic<uint64_t> counter{0};
     std::mt19937_64 rng{std::random_device{}() ^ uint64_t(wallSeconds() * 1000)};
-    double nextPoll = 0, nextRetry = 0, nextSongs = 0;
+    double nextPoll = 0, nextRetry = 0, nextSongs = 0, lastSongs = -1e9;
     std::atomic<bool> pollBusy{false}, retryBusy{false}, songsBusy{false};
 
     void enqueue(std::function<void()> fn) {
@@ -299,7 +308,7 @@ struct Service::Impl {
         const std::string body = json{{"sessionId", s.session},
                                       {"runId", runId},
                                       {"chartHash", run.chartHash},
-                                      {"instrument", run.instrument},
+                                      {"instrument", lower(run.instrument)},
                                       {"difficulty", run.difficulty},
                                       {"score", run.score},
                                       {"stars", run.stars},
@@ -333,7 +342,7 @@ struct Service::Impl {
                 continue;
             if (offline) {
                 s.save = Save::Queued;
-                s.saveMessage = "saved on the Switch - uploads when back online";
+                s.saveMessage = "saved on the Switch\nuploads when back online";
             } else if (res.status == 200) {
                 s.save = Save::Saved;
                 s.songName = res.body.value("songName", "");
@@ -380,11 +389,14 @@ struct Service::Impl {
                     hashes.insert(song.value("chartHash", ""));
             std::lock_guard<std::mutex> l(mx);
             rankedHashes = std::move(hashes);
+            rankedKnown = true;
             // Keep a copy: with no connection at start-up the QR is still offered.
             std::ofstream out(dir + "ranked.txt", std::ios::trunc);
             for (const auto &h : rankedHashes)
                 out << h << '\n';
-        }
+            songsFailed = false;
+        } else
+            songsFailed = true; // try again soon, not in ten minutes
         songsBusy = false;
     }
     void logoutLocked(int slot) {
@@ -434,8 +446,10 @@ void Service::init(const std::string &dirIn, const std::string &sharedConfig) {
         std::ifstream cached(m.dir + "ranked.txt");
         for (std::string line; std::getline(cached, line);)
             if (!line.empty())
-                m.rankedHashes.insert(line);
+                m.rankedHashes.insert(line), m.rankedKnown = true;
     }
+    if (!netinit::acquire())
+        return;
     curl_global_init(CURL_GLOBAL_DEFAULT); // reference counted; the downloader also calls it
     m.worker = std::thread([p = impl.get()] { p->run(); });
     m.enabled = true;
@@ -457,6 +471,7 @@ void Service::shutdown() {
         impl->cv.notify_one();
         impl->worker.join();
         curl_global_cleanup();
+        netinit::release();
     }
     impl.reset();
 }
@@ -467,7 +482,8 @@ bool Service::ranked(const std::string &hash) const {
     if (!enabled() || hash.empty())
         return false;
     std::lock_guard<std::mutex> l(impl->mx);
-    return impl->rankedHashes.count(hash) > 0;
+    // Never heard from the server yet: offer it, and let the server decide.
+    return !impl->rankedKnown || impl->rankedHashes.count(hash) > 0;
 }
 
 SlotView Service::view(int slot) const {
@@ -511,7 +527,14 @@ void Service::dismiss(int slot) {
     s.held = false;
     s.save = Save::None, s.runId.clear();
     if (s.state != Slot::Linked) {
-        // Not scanned: the run is dropped and the half-made link abandoned.
+        // Not scanned: the run is dropped, and the code is closed on the
+        // server so a late scan cannot link to a slot nobody is watching.
+        if (!s.session.empty()) {
+            const std::string session = s.session;
+            impl->enqueue([p = impl.get(), session] {
+                p->request("POST", "/api/switch-hero/console/session/" + session + "/logout", "{}", 3);
+            });
+        }
         s.state = Slot::Off, s.session.clear(), s.code.clear(), s.qr.clear(), s.qrSize = 0, s.error.clear();
         ++s.gen;
     }
@@ -560,8 +583,8 @@ void Service::tick() {
         m.retryBusy = true;
         m.enqueue([p = impl.get()] { p->retryPending(); });
     }
-    if (t >= m.nextSongs && !m.songsBusy) {
-        m.nextSongs = t + 600;
+    if (!m.songsBusy && (t >= m.nextSongs || (m.songsFailed && t >= m.lastSongs + 30))) {
+        m.nextSongs = t + 600, m.lastSongs = t;
         m.songsBusy = true;
         m.enqueue([p = impl.get()] { p->fetchSongs(); });
     }

@@ -1,4 +1,5 @@
 #include "downloader.hpp"
+#include "netinit.hpp"
 #include "background.hpp"
 #include <algorithm>
 #include <cstdio>
@@ -25,22 +26,16 @@ constexpr size_t artMaxBytes = 4u << 20;
 // players who never use it pay nothing for them.
 struct Downloader::Network {
     Network() {
-#ifdef __SWITCH__
-        if (R_FAILED(socketInitializeDefault()))
+        if (!netinit::acquire())
             throw std::runtime_error("Could not start networking");
-#endif
         if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK) {
-#ifdef __SWITCH__
-            socketExit();
-#endif
+            netinit::release();
             throw std::runtime_error("Could not start networking");
         }
     }
     ~Network() {
         curl_global_cleanup();
-#ifdef __SWITCH__
-        socketExit();
-#endif
+        netinit::release();
     }
 };
 
