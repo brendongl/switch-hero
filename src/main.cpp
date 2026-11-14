@@ -6,6 +6,7 @@
 #include "game.hpp"
 #include "guitar_input.hpp"
 #include "notice_layout.hpp"
+#include "online.hpp"
 #include "lang.hpp"
 #include "library.hpp"
 #include "look.hpp"
@@ -1684,6 +1685,123 @@ int main(int argc, char **argv) {
         };
         std::array<Repeat, 4> repeats{};
         std::array<bool, SDL_NUM_SCANCODES> previousKeys{};
+        // Online leaderboard (sipnplay.cafe): opt-in per guitar slot, see
+        // include/online.hpp. Off unless the console holds a cafe key.
+#ifdef __SWITCH__
+        online::Service::get().init(home + "/online", "sdmc:/switch/snp-contest/console.json");
+#else
+        online::Service::get().init("online");
+#endif
+        auto &net = online::Service::get();
+        std::map<std::string, std::string> chartHashes; // chart fingerprint by song folder
+        auto hashOf = [&](const Song &s) -> std::string {
+            const std::string key = s.folder.string();
+            auto it = chartHashes.find(key);
+            if (it == chartHashes.end())
+                it = chartHashes.emplace(key, online::chartHash(s.chart)).first;
+            return it->second;
+        };
+        // Single player: why the finished run was not offered online, if it wasn't.
+        std::string onlineNote;
+        auto offerRun = [&](int slot, const Session &p, int players) {
+            online::Run r;
+            r.chartHash = hashOf(*song);
+            r.instrument = p.track->instrument;
+            r.difficulty = p.track->difficulty;
+            r.score = int(p.score);
+            const double accuracy = p.state.empty() ? 1 : double(p.hits) / double(p.state.size());
+            r.stars = starsFor(accuracy, false);
+            r.accuracy = int(accuracy * 100);
+            r.fullCombo = p.misses == 0 && p.hits > 0;
+            r.notesHit = p.hits, r.notesTotal = int(p.state.size()), r.maxStreak = p.maxCombo;
+            r.durationMs = int64_t(audio.duration() * 1000);
+            r.players = players, r.hitWindow = settings.hitWindow;
+            net.offer(slot, r);
+        };
+        // Leaderboard runs are played as everyone else plays them.
+        auto onlineBlock = [&](bool noFail) -> std::string {
+            if (!net.enabled() || !song)
+                return "";
+            if (!net.ranked(hashOf(*song)))
+                return tr("this song is not on the online leaderboard");
+            if (noFail)
+                return tr("no fail is on: not saved online");
+            if (settings.hitWindow > 1)
+                return tr("lenient hit window: not saved online");
+            return "";
+        };
+        // A signed-in player who walks away is signed out after this long.
+        constexpr double onlineIdleSeconds = 30 * 60;
+        // A QR on a white card, black modules merged into horizontal runs.
+        auto drawQr = [&](const online::SlotView &v, float x, float y, float size) {
+            if (v.qrSize <= 0)
+                return;
+            const float quiet = 2, cell = size / (float(v.qrSize) + quiet * 2);
+            rect(x, y, size, size, {255, 255, 255, 255});
+            for (int row = 0; row < v.qrSize; ++row)
+                for (int col = 0; col < v.qrSize;) {
+                    if (!v.qr[size_t(row * v.qrSize + col)]) {
+                        ++col;
+                        continue;
+                    }
+                    int end = col;
+                    while (end < v.qrSize && v.qr[size_t(row * v.qrSize + end)])
+                        ++end;
+                    rect(x + (quiet + float(col)) * cell, y + (quiet + float(row)) * cell, float(end - col) * cell + .5f,
+                         cell + .5f, {12, 12, 16, 255});
+                    col = end;
+                }
+        };
+        // One slot's online state on a results screen, in a box `w` wide whose
+        // top-centre is (cx, y). `qrSize` 0 leaves the QR out (no room).
+        auto onlinePanel = [&](int slot, float cx, float y, float w, float qrSize, bool showCode, double ui) {
+            const auto v = net.view(slot);
+            auto line = [&](float yy, const std::string &s, float size, SDL_Color c) {
+                auto st = body(size, c);
+                st.align = Align::Center, st.maxWidth = w;
+                text(cx, yy, s, st);
+            };
+            const SDL_Color gold{255, 214, 84, 255};
+            switch (v.save) {
+            case online::Save::WaitingScan:
+                if (v.state == online::Slot::WaitingScan && qrSize > 0) {
+                    line(y, tr("SCAN TO SAVE"), 15, ink::acid);
+                    drawQr(v, cx - qrSize / 2, y + 22, qrSize);
+                    if (showCode)
+                        line(y + 28 + qrSize, tr("or sipnplay.cafe/hs  {}", v.code), 14, ink::dim);
+                } else if (v.state == online::Slot::Failed)
+                    line(y, tr("online save unavailable ({})", v.error), 14, ink::faint);
+                else
+                    line(y, tr("getting a QR code..."), 15, ink::dim);
+                break;
+            case online::Save::Sending: {
+                const int dots = int(ui * 3) % 4;
+                line(y, tr("saving to {}", v.name) + std::string(size_t(dots), '.'), 16, ink::dim);
+                break;
+            }
+            case online::Save::Saved: {
+                auto big = stencil(26, gold, {190, 140, 20, 255});
+                big.align = Align::Center, big.maxWidth = w;
+                text(cx, y, tr("SAVED  #{}", v.rank), big);
+                line(y + 36, v.boardSize > 1 ? tr("of {} on this song", v.boardSize) : tr("first on this song!"), 15,
+                     ink::white);
+                line(y + 58, tr(v.newBest ? "new personal best!" : "your best {}", grouped(int(v.personalBest))), 15,
+                     v.newBest ? ink::acid : ink::dim);
+                if (v.overallRank > 0)
+                    line(y + 80, tr("#{} overall", v.overallRank), 14, ink::dim);
+                line(y + 102, v.name, 14, ink::faint);
+                break;
+            }
+            case online::Save::Queued:
+            case online::Save::Rejected:
+                line(y, v.saveMessage, 14, v.save == online::Save::Queued ? ink::dim : SDL_Color{240, 120, 110, 255});
+                break;
+            case online::Save::None:
+                if (v.state == online::Slot::Linked)
+                    line(y, tr("signed in: {}", v.name), 15, ink::dim);
+                break;
+            }
+        };
         bool running = true;
         std::string message;
         // The last message that reported success rather than a problem. It
@@ -1987,6 +2105,7 @@ int main(int argc, char **argv) {
                 audio.pause(false);
                 restartClock();
                 newBest = false, previousBest = -1;
+                onlineNote.clear();
                 screen = Screen::Playing;
                 message.clear();
             } catch (const std::exception &e) {
@@ -2155,6 +2274,8 @@ int main(int argc, char **argv) {
             if (!appletMainLoop())
                 break;
 #endif
+            net.tick();
+            net.expireIdle(onlineIdleSeconds);
             clockRead = false;
             pressStamped = false;
             SDL_Event event;
@@ -2453,9 +2574,13 @@ int main(int argc, char **argv) {
                         }
                         continue;
                     }
+                    // A signed-in seat gets one more row: its account, to log out of.
+                    const int fields = seatFields + (net.linked(int(p)) ? 1 : 0);
+                    if (seat.field >= fields)
+                        seat.field = 0;
                     // Up/down (or the strum bar) picks a row, left/right changes it.
                     if (pUp || pDown) {
-                        seat.field = (seat.field + seatFields + (pDown ? 1 : -1)) % seatFields;
+                        seat.field = (seat.field + fields + (pDown ? 1 : -1)) % fields;
                         audio.playSfx(Sfx::Move);
                     }
                     // A Wii guitar has no d-pad left/right: its green fret (accept) steps the
@@ -2482,6 +2607,9 @@ int main(int argc, char **argv) {
                             seat.highway = (seat.highway + n + d) % n;
                         } else if (seat.field == 4) {
                             seat.lefty = seat.lefty ? 0 : 1;
+                        } else if (seat.field == seatFields) {
+                            net.logout(int(p));
+                            seat.field = 0;
                         } else {
                             const int n = int(look::palettes().size());
                             seat.palette = (seat.palette + n + d) % n;
@@ -2633,6 +2761,12 @@ int main(int argc, char **argv) {
                 if (screen == Screen::Library && (press(6) || key(SDL_SCANCODE_O)))
                     openDownloads();
             } else if (screen == Screen::Select) {
+                // Handing the guitar over: player one signs out before the song.
+                if (secondary && net.linked(0)) {
+                    net.logout(0);
+                    audio.playSfx(Sfx::Back);
+                    message = goodNews = tr("Signed out");
+                }
                 if ((!settings.wiiGuitar && press(3)) || (guitarMenu && press(wiiGuitarBindings[3])) || key(SDL_SCANCODE_N)) {
                     settings.noFail = !settings.noFail;
                     audio.playSfx(Sfx::Toggle);
@@ -3095,6 +3229,11 @@ int main(int argc, char **argv) {
                         // keyed by song, part and difficulty with no room for a
                         // player, and four runs would fight over one record.
                         newBest = false, previousBest = -1;
+                        // Online, each player is their own slot: whoever is
+                        // signed in on that pad saves, anyone else gets a QR.
+                        if (net.enabled() && onlineBlock(false).empty())
+                            for (size_t i = 0; i < multi->size(); ++i)
+                                offerRun(int(i < lobbySeats.size() ? lobbySeats[i] : i), (*multi)[i], int(multi->size()));
                     }
                 }
             } else if (multi && (screen == Screen::Results || screen == Screen::Paused)) {
@@ -3102,6 +3241,17 @@ int main(int argc, char **argv) {
                 // difficulty to change and no high score to chase. A plays the
                 // same line-up again, B goes back to the list.
                 if (screen == Screen::Results && now() - screenChangedAt >= resultsLockout) {
+                    // Each player signs themselves out with their own pad.
+                    for (size_t p = 0; p < seats.size(); ++p) {
+                        double ignoredStamp = -1;
+                        const uint64_t held = controller.read(settings.wiiGuitar, false, &ignoredStamp, p);
+                        const uint64_t hit = held & ~previousSeatButtons[p];
+                        previousSeatButtons[p] = held;
+                        if ((hit & bit(settings.wiiGuitar ? wiiGuitarBindings[4] : 3)) && net.linked(int(p))) {
+                            net.logout(int(p));
+                            audio.playSfx(Sfx::Back);
+                        }
+                    }
                     if (accept) {
                         audio.playSfx(Sfx::Select);
                         startMulti();
@@ -3241,6 +3391,9 @@ int main(int argc, char **argv) {
                         } catch (const std::exception &e) {
                             message = e.what();
                         }
+                        onlineNote = onlineBlock(settings.noFail);
+                        if (net.enabled() && onlineNote.empty())
+                            offerRun(0, *session, 1);
                     }
                 }
             } else if (screen == Screen::Paused) {
@@ -3327,6 +3480,10 @@ int main(int argc, char **argv) {
                 // B is the orange fret. Presses aimed at the song must not land on
                 // this menu and throw the results away, so it waits a moment.
             } else if (screen == Screen::Results) {
+                if ((settings.wiiGuitar ? press(wiiGuitarBindings[4]) : press(3)) && net.linked(0)) {
+                    net.logout(0);
+                    audio.playSfx(Sfx::Back);
+                }
                 if (secondary && !resultSections.empty()) {
                     showSections = !showSections;
                     audio.playSfx(Sfx::Toggle);
@@ -3488,6 +3645,11 @@ int main(int argc, char **argv) {
                                 stalePreviews.end());
             const double ui = now();
             if (screen != previousScreen) {
+                // Leaving the results: a run nobody scanned for is dropped here
+                // and never sent. Signed-in players stay signed in.
+                if (previousScreen == Screen::Results)
+                    for (int i = 0; i < online::maxSlots; ++i)
+                        net.dismiss(i);
                 if (screen == Screen::Paused)
                     pauseRow = 0;
                 if (screen == Screen::Results) {
@@ -3745,9 +3907,20 @@ int main(int argc, char **argv) {
                 }
                 if (!message.empty())
                     text(600, 640, message, marker(22, messageInk(), -1));
-                hints({{glyphAccept, tr(askingPart ? "SELECT" : "PLAY")},
-                       {glyphBack, tr("BACK")},
-                       {settings.wiiGuitar ? fretGlyph(3) : "X", tr(settings.noFail ? "NO FAIL: ON" : "NO FAIL: OFF")}});
+                {
+                    std::vector<std::pair<std::string, std::string>> items = {
+                        {glyphAccept, tr(askingPart ? "SELECT" : "PLAY")},
+                        {glyphBack, tr("BACK")},
+                        {settings.wiiGuitar ? fretGlyph(3) : "X", tr(settings.noFail ? "NO FAIL: ON" : "NO FAIL: OFF")}};
+                    if (net.linked(0)) {
+                        // Whose account this song saves to, before it starts.
+                        items.push_back({glyphAlt, tr("LOG OUT")});
+                        auto who = marker(24, ink::acid, -1);
+                        who.align = Align::Right, who.maxWidth = 420;
+                        text(1222, 640, tr("saving to {}", net.view(0).name), who);
+                    }
+                    hints(items);
+                }
                 auto mode = body(16, ink::dim);
                 mode.align = Align::Right;
                 text(1222, 680, tr(settings.wiiGuitar ? "wii guitar mode" : settings.gamepad ? "press-to-hit mode" : "strum mode"),
@@ -4372,6 +4545,17 @@ int main(int argc, char **argv) {
                     plate(x, y, 560, 210);
                     const auto &seat = seats[p];
                     text(x + 24, y + 18, tr("PLAYER {}", p + 1), stencil(30, ink::chrome, ink::steel));
+                    if (net.linked(int(p))) {
+                        // The account this seat saves to; its own row, to log out of.
+                        const bool on = seat.joined && seat.field == seatFields;
+                        if (on)
+                            rect(x + 214, y + 14, 332, 34, {0, 0, 0, 110});
+                        auto who = marker(22, on ? ink::acid : SDL_Color{214, 216, 226, 255}, -1);
+                        who.align = Align::Right, who.maxWidth = 300;
+                        text(x + 536, y + 16, on ? tr("log out {}", net.view(int(p)).name)
+                                                 : tr("saving to {}", net.view(int(p)).name),
+                             who);
+                    }
                     if (!controller.connected(p)) {
                         text(x + 24, y + 80, tr("no controller"), marker(26, ink::faint, -2));
                         continue;
@@ -4579,13 +4763,23 @@ int main(int argc, char **argv) {
                             text(1100, y + 14, tr("{}% hit", int(row.accuracy * 100)), detail);
                             text(1100, y + 44, tr("{} streak", row.maxCombo), detail);
                             if (row.fullCombo && p.hits > 0)
-                                sticker(1178, y + 42, 32, -10, {255, 196, 40, 255}, "FC");
+                                sticker(net.enabled() ? 940 : 1178, y + 42, 32, -10, {255, 196, 40, 255}, "FC");
+                            if (net.enabled())
+                                onlinePanel(int(seat), 1196, y - 6, 150, 76, false, ui);
                         }
                     }
                     auto note = marker(26, ink::dim, -2);
                     note.align = Align::Center;
-                    if (screen == Screen::Results)
-                        text(640, 668, tr("A plays again   B returns to the song list"), note);
+                    if (screen == Screen::Results) {
+                        bool anyLinked = false;
+                        for (int i = 0; i < online::maxSlots; ++i)
+                            anyLinked = anyLinked || net.linked(i);
+                        text(640, 668,
+                             tr("A plays again   B returns to the song list") +
+                                 (anyLinked ? tr("   {} on your pad logs you out", settings.wiiGuitar ? "orange" : "X")
+                                            : std::string()),
+                             note);
+                    }
                     else
                         hints({{glyphAccept, tr("SELECT")}, {glyphBack, tr("RESUME")}});
                 }
@@ -4862,6 +5056,17 @@ int main(int argc, char **argv) {
                             value.align = Align::Right, value.maxWidth = 330;
                             text(1074, ty - 26, stats[i].second, value);
                         }
+                        // Online leaderboard, in the free column on the right.
+                        if (net.enabled()) {
+                            onlinePanel(0, 1190, 344, 170, 148, true, ui);
+                            if (net.linked(0))
+                                hintButton(1122, 600, settings.wiiGuitar ? fretGlyph(4) : "X", tr("LOG OUT"));
+                            if (!onlineNote.empty()) {
+                                auto note = body(15, ink::faint);
+                                note.align = Align::Center;
+                                text(840, 692, onlineNote, note);
+                            }
+                        }
                     } else {
                         tape(640, 250, 520, 60, -1.2f);
                         auto line = marker(30, ink::marker, -1.2f);
@@ -5017,6 +5222,7 @@ int main(int argc, char **argv) {
         if (refresh.valid())
             refresh.wait();
         audio.stop();
+        net.shutdown(); // signs every linked player out
         if (!smoke)
             try {
                 settings.save(config);

@@ -14,3 +14,8 @@ release/switch-hero/songs/*
 !release/switch-hero/songs/.gitkeep
 !release/switch-hero/songs/First-Light/
 release/*.zip
+
+# Console keys (snp-site contest_consoles)
+.secrets/
+online/
+.secrets/

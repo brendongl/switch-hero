@@ -21,7 +21,7 @@ if(SWITCH_HERO_BUILD_GAME)
     target_link_libraries(fret_sdl INTERFACE ${SDL2_LIBRARY})
     set(FRET_SDL_TARGET fret_sdl)
   endif()
-  add_executable(switch-hero src/main.cpp src/audio.cpp src/look.cpp src/downloader.cpp)
+  add_executable(switch-hero src/main.cpp src/audio.cpp src/look.cpp src/downloader.cpp src/online.cpp src/sha256.cpp vendor/qrcodegen.cpp)
   # One version, from project() above: the title menu and the downloader's
   # User-Agent read it, so they cannot drift from the NRO's metadata.
   target_compile_definitions(switch-hero PRIVATE SWITCH_HERO_VERSION="${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
