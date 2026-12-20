@@ -1,4 +1,4 @@
-# Sip N Guitar 0.5.1
+# Sip N Guitar 0.5.2
 
 Sip N Play’s café fork of [Switch Hero](https://github.com/R-drg/switch-hero).
 Keep the original folder and NRO filename so the existing launcher, scores and
@@ -23,7 +23,13 @@ Unofficial. Song and artist matches also populate [game categories](docs/song-so
 A game category alone never gives a song an Official badge. Inventory labels
 such as console names stay out of the menu. Keep the artwork beside each chart.
 
-The shared pilot includes Easy, Medium, Hard and Expert on Guitar. Other
+The shared pilot includes Easy, Medium, Hard and Expert on Guitar.
+**AUTO** flags a chart with lower guitar levels derived from its Expert
+timing. The selected card and difficulty screen identify those levels.
+Choose **More → Assisted** to find them. In an SD import, tag those folders
+with the category `More` and label `Assisted`, and list the generated
+difficulty names under `sng_generated` in song.ini. The changed note file
+receives a separate online board. Original Expert notes stay unchanged. Other
 instrument rows reflect the available notes. Downloading a song does not
 approve it for the shared list or create missing charts.
 

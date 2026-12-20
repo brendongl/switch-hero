@@ -24,6 +24,7 @@
 #include <chrono>
 #include <fstream>
 #include <future>
+#include <set>
 #include <iostream>
 #include <atomic>
 #include <memory>
@@ -1847,17 +1848,19 @@ int main(int argc, char **argv) {
         // Source and game are independent. A community chart may still match
         // a song on an official disc. Never expose console inventory as a filter.
         std::string sourceFilter;
-        std::map<fs::path, bool> official;
+        std::set<fs::path> official, assisted;
         std::map<fs::path, std::string> categoryHint;
         auto refreshShelves = [&]() {
             shelves = collections(root / "categories.tsv", allSongs, discIndex);
             official.clear();
+            assisted.clear();
             categoryHint.clear();
             for (const auto &c : shelves) {
                 for (auto i : c.indices) {
                     const auto &path = allSongs[i].folder;
                     if (c.group == "Chart source" && c.label == "Official")
-                        official[path] = true;
+                        official.insert(path);
+                    if (c.group == "More" && c.label == "Assisted") assisted.insert(path);
                     if (c.group == "Guitar Hero" || c.group == "Band Hero" || c.group == "More")
                         categoryHint.emplace(path, c.label);
                 }
@@ -5127,6 +5130,10 @@ int main(int argc, char **argv) {
                         const int t = findTrack(*song, selectedPart(), d);
                         const bool on = d == diffRow, live = t >= 0;
                         row(cy, on, live, tr(difficultyName(d)), d);
+                        auto generated = song->metadata.find("sng_generated");
+                        if (selectedPart() == "Guitar" && generated != song->metadata.end() &&
+                            generated->second.find(difficultyName(d)) != std::string::npos)
+                            text(955, cy - 12, "AUTO", body(18, on ? ink::marker : ink::power));
                         for (int i = 0; i < 4; ++i)
                             star(1060 + i * 34, cy - (on ? 8 : 4), 13, float(i) * 7,
                                  !live ? SDL_Color{40, 40, 48, 255}
@@ -5541,7 +5548,9 @@ int main(int argc, char **argv) {
                         }
                         lineText(x+10, y+182, plainTitle(e.name), 21, 184, cream);
                         lineText(x+10, y+208, e.error.empty() ? e.artist : tr("UNSUPPORTED SONG"), 16, 184, muted);
-                        lineText(x+10, y+230, isOfficial ? "Official" : "Unofficial", 15, 120, isOfficial ? green : orange);
+                        lineText(x+10, y+230, isOfficial ? "Official" : "Unofficial", 15, 95, isOfficial ? green : orange);
+                        if (assisted.count(e.folder))
+                            lineText(x+96, y+230, "AUTO", 14, 46, {136, 207, 255, 255});
                         const int best=scores.bestStars(e.folder.filename().string());
                         if (best >= 0) lineText(x+146, y+230, std::to_string(best)+"/5", 15, 46, cream);
                     }
@@ -5579,6 +5588,9 @@ int main(int argc, char **argv) {
                             }
                         }
                         if (parts.size()>4) lineText(930, py, tr("+ {} more", parts.size()-4), 15, 220, muted);
+                        auto generated = song->metadata.find("sng_generated");
+                        if (generated != song->metadata.end() && parts.size() <= 4)
+                            lineText(930, 499, "Auto guitar  /  " + generated->second, 17, 295, {136, 207, 255, 255});
                         rect(930, 530, 298, 1, {76, 62, 89, 255});
                         lineText(930, 546, timeText(song->duration), 20, 110, muted);
                         if (e.video) lineText(1133, 546, tr("VIDEO"), 17, 92, orange);
