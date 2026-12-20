@@ -8,6 +8,7 @@ namespace fret {
 // results screen and the saved records use the same thresholds.
 int starsFor(double accuracy, bool failed);
 char rankFor(double accuracy, bool failed);
+const char *resultVerdict(int hits, int total, bool failed);
 
 // Best runs, one per song folder, part and difficulty. Kept in a small text
 // file next to the settings; folder names hold spaces, so fields are tab

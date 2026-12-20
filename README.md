@@ -1,4 +1,4 @@
-# Sip N Guitar 0.7.0
+# Sip N Guitar 0.7.1
 
 Sip N Play’s café fork of [Switch Hero](https://github.com/R-drg/switch-hero).
 Keep the original folder and NRO filename so the existing launcher, scores and

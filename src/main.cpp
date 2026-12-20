@@ -7113,11 +7113,7 @@ int main(int argc, char **argv) {
                                  i < stars ? SDL_Color{255, 198, 44, 255} : SDL_Color{48, 48, 56, 255}, {14, 14, 18, 255});
                         auto verdict = marker(40, failed ? ink::blood : ink::acid, -4);
                         verdict.align = Align::Center;
-                        text(840, 362,
-                             tr(failed ? "the crowd is booing"
-                                       : accuracy >= .97f ? "flawless!" : accuracy >= .9f ? "shredded it" :
-                                         accuracy >= .8f ? "solid set" : accuracy >= .65f ? "not bad" : "keep practicing"),
-                             verdict);
+                        text(840, 362, tr(resultVerdict(session->hits, int(session->state.size()), failed)), verdict);
                         // Stats scrawled on strips of tape.
                         const std::array<std::pair<std::string, std::string>, 4> stats = {
                             std::pair{std::string(tr("notes hit")), std::to_string(session->hits) + " / " + std::to_string(session->state.size())},

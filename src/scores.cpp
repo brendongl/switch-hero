@@ -16,6 +16,14 @@ char rankFor(double accuracy, bool failed) {
         return 'F';
     return accuracy >= .97 ? 'S' : accuracy >= .9 ? 'A' : accuracy >= .8 ? 'B' : accuracy >= .65 ? 'C' : 'D';
 }
+const char *resultVerdict(int hits, int total, bool failed) {
+    if (failed)
+        return "the crowd is booing";
+    if (total > 0 && hits == total)
+        return "flawless!";
+    const double accuracy = total > 0 ? double(hits) / total : 0;
+    return accuracy >= .9 ? "shredded it" : accuracy >= .8 ? "solid set" : accuracy >= .65 ? "not bad" : "keep practicing";
+}
 std::string Scores::key(const std::string &folder, const std::string &part, int difficulty) {
     return folder + '\t' + part + '\t' + std::to_string(difficulty);
 }

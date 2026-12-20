@@ -55,6 +55,12 @@ int main(int argc, char **argv) {
             // round trip through the file with a folder name full of spaces.
             check(starsFor(.97, false) == 5 && starsFor(.9, false) == 4 && starsFor(.5, false) == 1,
                   "star thresholds");
+            check(std::string(resultVerdict(541, 546, false)) == "shredded it" && starsFor(541.0 / 546, false) == 5 &&
+                      rankFor(541.0 / 546, false) == 'S',
+                  "five stars with misses is not flawless");
+            check(std::string(resultVerdict(546, 546, false)) == "flawless!", "all notes hit");
+            check(std::string(resultVerdict(0, 0, false)) == "keep practicing", "empty run");
+            check(std::string(resultVerdict(5, 5, true)) == "the crowd is booing", "failed run");
             check(starsFor(1, true) == 0 && rankFor(1, true) == 'F' && rankFor(.95, false) == 'A', "rank thresholds");
             Scores scores;
             const std::string folder = "Some Band - A Song (Charter)";
