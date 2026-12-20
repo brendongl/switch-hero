@@ -318,31 +318,22 @@ int main(int argc, char **argv) {
             {
                 auto manifest = root / "categories.tsv";
                 const auto folder = first.at(0).folder.filename().string();
-                std::ofstream(manifest) << folder << "\tGuitar Hero\tFrom Guitar Hero III\r\n"
-                    << folder << "\tGuitar Hero\tFrom Guitar Hero III\n"
-                    << folder << "\tSip N Play\tToad\nunknown\tGhost\tGhost\n";
-                auto c = fret::collections(manifest, first);
+                const std::string hash(64, 'a');
+                std::ofstream(manifest) << folder << "\tGame\tGuitar Hero III\r\n"
+                    << folder << "\tGame\tGuitar Hero III\n"
+                    << folder << "\tChart source\tOfficial\n"
+                    << folder << "\tChart hash\t" << hash << "\nunknown\tGhost\tGhost\n";
+                auto c = fret::collections(manifest, first, [&](const fs::path &) { return hash; });
                 check(c.size() == 4 && c[0].indices.size() == first.size() &&
-                      c[1].indices.size() == 1 && c[1].label == "From Guitar Hero III" &&
-                      c[2].indices == c[1].indices && c[3].indices.size() == first.size()-1,
-                      "multiple categories, no duplicates or ghosts, new downloads remain visible");
+                      c[1].indices == std::vector<size_t>{0} && c[1].label == "Official" &&
+                      c[2].indices == c[1].indices && c[2].label == "From Guitar Hero III",
+                      "verified edition only, no duplicate game tags");
+                c = fret::collections(manifest, first, [](const fs::path &) { return std::string(64,'b'); });
+                check(c.size() == 2 && c[1].indices.size() == first.size(), "replacement loses both credits");
+                std::ofstream(manifest,std::ios::app) << folder << "\tChart source\tCustom\n";
+                c = fret::collections(manifest, first, [&](const fs::path &) { return hash; });
+                check(c.size() == 2, "custom overrides stale official tags");
                 fs::remove(manifest);
-                const auto titles = root / "titles-test.tsv";
-                std::ofstream(titles) << "Song 1\tThe Artist\tGuitar Hero\tFrom Guitar Hero III\n";
-                auto example = first;
-                for (auto &e : example) e.name = "SONG-1", e.artist = "The Artist";
-                example[1].artist = "Another Artist";
-                c = fret::collections(manifest, example, titles);
-                check(c.size() == 3 && c[1].indices.size() == example.size()-1 &&
-                      c[2].indices.size() == example.size(), "game tags auto-match artists and keep new downloads");
-                std::ofstream(manifest) << example.front().folder.filename().string() << "\tGame\tGuitar Hero III\n"
-                                        << example.front().folder.filename().string() << "\tChart source\tOfficial\n";
-                c = fret::collections(manifest, example, titles);
-                check(c.size() == 4 && c[1].label == "From Guitar Hero III" && c[1].indices.size() == example.size()-1 &&
-                      c[2].group == "Chart source" && c[2].indices == std::vector<size_t>{0},
-                      "shared chart credit independent of title matching without duplicate game tags");
-                fs::remove(manifest);
-                fs::remove(titles);
             }
             check(first.size() == 8 && first[0].signature != 0, "library scan finds every song");
             auto known = first;

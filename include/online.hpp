@@ -24,6 +24,7 @@ struct Run {
     int notesHit = 0, notesTotal = 0, maxStreak = 0;
     int64_t durationMs = 0;
     int players = 1, hitWindow = 1;
+    int perfect = -1, great = -1, good = -1;
 };
 
 enum class Slot { Off, Requesting, WaitingScan, Linked, Failed };
@@ -31,7 +32,9 @@ enum class Save { None, WaitingScan, Sending, Saved, Queued, Rejected };
 
 struct Leader {
     std::string name;
-    int rank = 0, points = 0, songs = 0;
+    int rank = 0;
+    int64_t total = 0;
+    int songs = 0;
 };
 
 struct SyncView {

@@ -321,7 +321,7 @@ struct Service::Impl {
     void submitLocked(int slot, const Run &run, double finishedAt) {
         auto &s = slots[size_t(slot)];
         const std::string runId = newRunId();
-        const std::string body = json{{"sessionId", s.session},
+        json payload = json{{"sessionId", s.session},
                                       {"runId", runId},
                                       {"chartHash", run.chartHash},
                                       {"instrument", run.instrument == "Co-op" ? "guitarcoop" : lower(run.instrument)},
@@ -336,8 +336,13 @@ struct Service::Impl {
                                       {"durationMs", run.durationMs},
                                       {"players", run.players},
                                       {"hitWindow", run.hitWindow},
-                                      {"finishedAt", static_cast<long long>(finishedAt)}}
-                                     .dump();
+                                      {"finishedAt", static_cast<long long>(finishedAt)}};
+        if (run.perfect >= 0) {
+            payload["perfect"] = run.perfect;
+            payload["great"] = run.great;
+            payload["good"] = run.good;
+        }
+        const std::string body = payload.dump();
         s.runId = runId;
         s.lastActive = monoSeconds();
         if (!writePending(runId, body)) {
@@ -403,7 +408,7 @@ struct Service::Impl {
     // Decode into temporaries. Never publish a half-downloaded record list.
     bool loadStandings(const json &data) {
         try {
-            if (!data.is_object() || data.at("version") != 1 || !data.at("charts").is_array() ||
+            if (!data.is_object() || data.at("version") != 1 || data.value("scoring", "") != "best-sum" || !data.at("charts").is_array() ||
                 !data.at("records").is_array() || !data.at("serverTime").is_number_integer())
                 return false;
             SyncView view;
@@ -429,8 +434,8 @@ struct Service::Impl {
                     return false;
                 for (const auto &row : rows) {
                     Leader p{row.at("displayName").get<std::string>(), row.at("rank").get<int>(),
-                             row.at("total").get<int>(), row.at("songsPlayed").get<int>()};
-                    if (p.rank < 1 || p.points < 1 || p.songs < 1)
+                             row.at("total").get<int64_t>(), row.at("songsPlayed").get<int>()};
+                    if (p.rank < 1 || p.total < 1 || p.songs < 1)
                         return false;
                     out.push_back(std::move(p));
                 }

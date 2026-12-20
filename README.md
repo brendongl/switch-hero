@@ -1,4 +1,4 @@
-# Sip N Guitar 0.6.0
+# Sip N Guitar 0.7.0
 
 Sip N Play’s café fork of [Switch Hero](https://github.com/R-drg/switch-hero).
 Keep the original folder and NRO filename so the existing launcher, scores and
@@ -10,17 +10,19 @@ choose Rock Club, Space Crew or Royal Tour. Each keeps the same animated perform
 Quickplay shows eight album sleeves at a time. Strum to move. Left and right
 jump between groups. Press **Blue** (X on a pad, C on a keyboard) for categories.
 Green selects and red backs out. Orange changes sort order. Plus opens downloads.
-To browse a title, choose **Guitar Hero → From Guitar Hero III**. Reopen Blue
-and select **Chart source → Official** or **Unofficial** to narrow that list.
+To browse a title, choose **Guitar Hero → From Guitar Hero World Tour**. Reopen Blue
+and select **Chart source → Official** or **Custom** to narrow that list.
 All charts clears the source. All songs clears both filters. Returning from
 difficulty selection keeps both filters. The delete command asks first.
 
 The shared SD library includes UTF-8 `categories.tsv`. Supply a row per
 membership using tab-separated fields of folder name, category and label.
 `Game` and `Guitar Hero World Tour` register game membership. `Chart source`
-and `Official` mark a verified catalog entry. Unmarked tracks default to
-Unofficial. Song and artist matches also populate [game categories](docs/song-sources.md).
-A game category alone never gives a song an Official badge. Inventory labels
+and `Official` require a corresponding `Chart hash` row with the reviewed
+SHA-256 of notes.mid or notes.chart. A missing or changed file, Custom
+credit or Assisted tag disqualifies the folder from Official and game
+categories. Unmarked downloads default to Custom. Use [disc metadata](docs/song-sources.md)
+only for intake review. Inventory labels
 such as console names stay out of the menu. Keep the artwork beside each chart.
 
 The shared pilot includes Easy, Medium, Hard and Expert on Guitar.
@@ -41,12 +43,11 @@ difficulty. Quickplay marks active season songs and shows the café best
 for your selected instrument and level. Local personal records stay separate.
 If offline, the last downloaded standings are labelled as saved.
 
-The website awards each player one placement per song, based on their highest
-approved positive score across all instruments and difficulties. First earns
-1,000 points, second 500, third 333 and fourth 250. Later places follow the
-same calculation, 1,000 divided by place and rounded, with a minimum of one.
-Equal scores share a place. Only runs played during the season count toward
-its 24 songs. Players can open their name on the site to see each award.
+The overall score adds your highest approved positive score on each ranked
+song across all instruments and difficulties. The seasonal score uses the same
+rule for 24 selected songs during the season. Equal totals share a place.
+Open your name on the site to see the contributing scores, timing judgements,
+note counts and longest streak. Older scores have no timing breakdown.
 
 Online scores use the exact chart file, instrument and difficulty. A ranked
 Quickplay or Versus result offers a QR to link that seat. Sign out before

@@ -71,7 +71,7 @@ Style body(float size, SDL_Color c = ink::white) {
     return s;
 }
 // 1234567 -> "1,234,567" ("1.234.567" in Portuguese)
-std::string grouped(int n) {
+std::string grouped(int64_t n) {
     std::string digits = std::to_string(std::abs(n)), out;
     for (size_t i = 0; i < digits.size(); ++i) {
         if (i && (digits.size() - i) % 3 == 0)
@@ -1840,18 +1840,11 @@ int main(int argc, char **argv) {
         std::string group, filterGroup, filterLabel;
         bool browsing = false;
         size_t cursor = 0;
-#ifdef __SWITCH__
-        const fs::path discIndex = "romfs:/game-titles.tsv";
-#else
-        const fs::path discIndex = "assets/game-titles.tsv";
-#endif
-        // Source and game are independent. A community chart may still match
-        // a song on an official disc. Never expose console inventory as a filter.
         std::string sourceFilter;
         std::set<fs::path> official, assisted;
         std::map<fs::path, std::string> categoryHint;
         auto refreshShelves = [&]() {
-            shelves = collections(root / "categories.tsv", allSongs, discIndex);
+            shelves = collections(root / "categories.tsv", allSongs, online::chartHash);
             official.clear();
             assisted.clear();
             categoryHint.clear();
@@ -1896,7 +1889,7 @@ int main(int argc, char **argv) {
                 }
                 if (!entries.empty()) rows.emplace_back("Delete selected song...", -2);
             } else if (group == "Chart source") {
-                rows = {{"All charts", -3}, {"Official", -4}, {"Unofficial", -5}};
+                rows = {{"All charts", -3}, {"Official", -4}, {"Custom", -5}};
             } else {
                 for (size_t i = 1; i < shelves.size(); ++i)
                     if (group == shelves[i].group) rows.emplace_back(shelves[i].label, int(i));
@@ -1964,6 +1957,7 @@ int main(int argc, char **argv) {
             r.stars = starsFor(accuracy, false);
             r.accuracy = int(accuracy * 100);
             r.fullCombo = p.misses == 0 && p.hits > 0;
+            r.perfect = p.tierCounts[3], r.great = p.tierCounts[2], r.good = p.tierCounts[1];
             r.notesHit = p.hits, r.notesTotal = int(p.state.size()), r.maxStreak = p.maxCombo;
             r.durationMs = int64_t(audio.duration() * 1000);
             r.players = players, r.hitWindow = settings.hitWindow;
@@ -2363,7 +2357,7 @@ int main(int argc, char **argv) {
         auto applyShelf = [&](int which) {
             const auto keep = selected < entries.size() ? entries[selected].folder : fs::path();
             if (which < 0) {
-                sourceFilter = which == -4 ? "Official" : which == -5 ? "Unofficial" : "";
+                sourceFilter = which == -4 ? "Official" : which == -5 ? "Custom" : "";
             } else {
                 if (!which) sourceFilter.clear();
                 filterGroup = shelves[size_t(which)].group;
@@ -5044,7 +5038,7 @@ int main(int argc, char **argv) {
                     text(x, y, value, style);
                 };
                 text(42, 18, "PLAYER STANDINGS", stencil(49, paper, {210, 190, 172, 255}));
-                label(1238, 35, "1st  1,000 pts     2nd  500     3rd  333     4th  250", 20, 605, muted, true);
+                label(1238, 35, "Best score per song   /   All scores added", 20, 605, muted, true);
                 auto panel = [&](float x, const std::string &title, const std::string &subtitle,
                                  const std::vector<online::Leader> &players, bool season) {
                     rect(x, 98, 590, 462, {36, 26, 45, 255});
@@ -5053,8 +5047,8 @@ int main(int argc, char **argv) {
                     label(x + 570, 120, subtitle, 18, 290, muted, true);
                     label(x + 22, 164, "#", 16, 38, muted);
                     label(x + 77, 164, "PLAYER", 16, 275, muted);
-                    label(x + 413, 164, "SONGS", 16, 84, muted, true);
-                    label(x + 568, 164, "POINTS", 16, 127, muted, true);
+                    label(x + 356, 164, "SONGS", 16, 84, muted, true);
+                    label(x + 568, 164, "TOTAL SCORE", 16, 190, muted, true);
                     if (players.empty()) {
                         const char *empty = !net.enabled() ? "Online scores unavailable" :
                             !view.savedAt ? (view.busy ? "Syncing scores..." : "No scores downloaded") :
@@ -5064,13 +5058,16 @@ int main(int argc, char **argv) {
                     for (size_t i = 0; i < players.size(); ++i) {
                         const auto &player = players[i];
                         const float y = 194 + i * 35;
-                        if (i % 2 == 0)
+                        if (player.rank == 1) {
+                            rect(x + 12, y - 2, 566, 34, {76, 52, 44, 255});
+                            rect(x + 12, y - 2, 4, 34, gold);
+                        } else if (i % 2 == 0)
                             rect(x + 12, y - 2, 566, 34, {45, 34, 55, 255});
                         const auto ink = player.rank == 1 ? gold : paper;
                         label(x + 22, y, std::to_string(player.rank), 21, 42, ink);
-                        label(x + 77, y, player.name, 21, 260, ink);
-                        label(x + 413, y, std::to_string(player.songs), 20, 68, muted, true);
-                        label(x + 568, y, std::to_string(player.points), 22, 131, ink, true);
+                        label(x + 77, y, player.name, 21, 208, ink);
+                        label(x + 356, y, std::to_string(player.songs), 20, 68, muted, true);
+                        label(x + 568, y, grouped(player.total), 22, 196, ink, true);
                     }
                 };
                 panel(40, "OVERALL", std::to_string(view.charts) + " ranked songs", view.overall, false);
@@ -5086,7 +5083,7 @@ int main(int argc, char **argv) {
                 if (view.cacheError)
                     info += "   /   SD cache failed";
                 label(1238, 582, info, 19, 616, muted, true);
-                label(42, 620, "One placement per song. Scan the QR after playing to join.", 18, 1140, muted);
+                label(42, 620, "Only your highest score on each song counts. Scan the QR after playing to join.", 18, 1140, muted);
                 hints({{glyphAccept, "SYNC SCORES"}, {glyphBack, tr("BACK")}});
             } else if (screen == Screen::Sections && song) {
                 wall(ui, ink::crt);
@@ -5620,7 +5617,7 @@ int main(int argc, char **argv) {
                         }
                         lineText(x+10, y+182, plainTitle(e.name), 21, 184, cream);
                         lineText(x+10, y+208, e.error.empty() ? e.artist : tr("UNSUPPORTED SONG"), 16, 184, muted);
-                        lineText(x+10, y+230, isOfficial ? "Official" : "Unofficial", 15, 95, isOfficial ? green : orange);
+                        lineText(x+10, y+230, isOfficial ? "Official" : "Custom", 15, 95, isOfficial ? green : orange);
                         if (assisted.count(e.folder))
                             lineText(x+96, y+230, "AUTO", 14, 46, {136, 207, 255, 255});
                         const int best=scores.bestStars(e.folder.filename().string());

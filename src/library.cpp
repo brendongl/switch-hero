@@ -119,7 +119,7 @@ void saveLibraryCache(const fs::path &file, const std::vector<LibraryEntry> &ent
 
 namespace fret {
 std::vector<Collection> collections(const fs::path &manifest, const std::vector<LibraryEntry> &songs,
-                                    const fs::path &titles) {
+                                    const std::function<std::string(const fs::path &)> &digest) {
     std::unordered_map<std::string, size_t> index;
     std::vector<bool> tagged(songs.size());
     std::vector<Collection> result = {{"", "All songs", {}}};
@@ -137,36 +137,12 @@ std::vector<Collection> collections(const fs::path &manifest, const std::vector<
             it->indices.push_back(i);
         tagged[i] = true;
     };
-    // Membership is based on the song title and artist, never on the chart ID.
-    // Keep downloaded charts in their own source collection as well.
-    if (!titles.empty()) {
-        auto key = [](const std::string &name, const std::string &artist) {
-            std::string out;
-            for (const auto *field : {&name, &artist}) {
-                for (unsigned char ch : *field)
-                    if (ch >= 128 || std::isalnum(ch))
-                        out += char(std::tolower(ch));
-                out += '\t';
-            }
-            return out;
-        };
-        std::unordered_multimap<std::string, size_t> byTitle;
-        for (size_t i = 0; i < songs.size(); ++i)
-            if (!songs[i].artist.empty()) byTitle.emplace(key(songs[i].name, songs[i].artist), i);
-        std::ifstream discs(titles);
-        std::string record;
-        while (std::getline(discs, record)) {
-            if (!record.empty() && record.back() == '\r') record.pop_back();
-            std::istringstream row(record);
-            std::string title, artist, group, label;
-            if (!std::getline(row, title, '\t') || !std::getline(row, artist, '\t') ||
-                !std::getline(row, group, '\t') || !std::getline(row, label) || label.empty()) continue;
-            const auto range = byTitle.equal_range(key(title, artist));
-            for (auto it = range.first; it != range.second; ++it)
-                add(group, label, it->second);
-        }
-        std::fill(tagged.begin(), tagged.end(), false);
-    }
+    // A title, filename or badge alone is insufficient. Verify the actual
+    // playable file against the reviewed release before assigning a source.
+    struct Tag { size_t i; std::string group, label; };
+    std::vector<Tag> tags;
+    std::vector<std::string> expected(songs.size());
+    std::vector<bool> credit(songs.size()), custom(songs.size()), verified(songs.size());
     std::ifstream in(manifest);
     std::string line;
     while (std::getline(in, line)) {
@@ -177,11 +153,32 @@ std::vector<Collection> collections(const fs::path &manifest, const std::vector<
             !std::getline(row, label) || group.empty() || label.empty() || label.find('\t') != std::string::npos)
             continue;
         auto found = index.find(folder);
-        if (group == "Game") {
-            group = label == "Band Hero" ? "Band Hero" : "Guitar Hero";
-            label = "From " + label;
+        if (found == index.end()) continue;
+        const size_t i = found->second;
+        if (group == "Chart hash") expected[i] = label;
+        else if (group == "Chart source") {
+            if (label == "Official") credit[i] = true;
+            else custom[i] = true;
+        } else {
+            if (group == "More" && label == "Assisted") custom[i] = true;
+            tags.push_back({i, group, label});
         }
-        if (found != index.end()) add(group, label, found->second);
+    }
+    for (size_t i = 0; i < songs.size(); ++i) {
+        if (!credit[i] || custom[i] || !digest || expected[i].size() != 64) continue;
+        const auto files = FolderFiles::list(songs[i].folder);
+        auto chart = files.find("notes.mid");
+        if (chart.empty()) chart = files.find("notes.chart");
+        verified[i] = !chart.empty() && digest(chart) == expected[i];
+        if (verified[i]) add("Chart source", "Official", i);
+    }
+    for (const auto &[i, group, label] : tags) {
+        if (group == "Game" || group == "Guitar Hero" || group == "Band Hero" ||
+            label == "Rock Band" || label.rfind("Guitar Hero", 0) == 0 || label.rfind("Band Hero", 0) == 0) {
+            if (!verified[i]) continue;
+        }
+        if (group == "Game") add(label == "Band Hero" ? "Band Hero" : "Guitar Hero", "From " + label, i);
+        else add(group, label, i);
     }
     for (size_t i = 0; i < songs.size(); ++i)
         if (!tagged[i]) {

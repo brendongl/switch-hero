@@ -38,7 +38,7 @@ offer the QR at all.
 ### POST /score
 ```
 { sessionId, runId, chartHash, instrument, difficulty, score, stars (0-5), accuracy (0-100 int),
-  fullCombo, notesHit, notesTotal, maxStreak, durationMs, players (1-4), hitWindow (0 strict,1 normal),
+  fullCombo, notesHit, notesTotal, perfect, great, good, maxStreak, durationMs, players (1-4), hitWindow (0 strict,1 normal),
   finishedAt (unix s, console clock corrected by serverTime) }
 ```
 → 200 `{ songName, displayName, rank, personalBest, newBest, overallRank, boardSize }`
@@ -50,13 +50,18 @@ A run whose `finishedAt` is before the session's logout (+60 s grace) is still a
 Implausible runs (notesHit > notesTotal, accuracy not ≈ notesHit/notesTotal, score above a per-note ceiling) are stored
 `flagged` and kept off the boards.
 
+From 0.7.0 the three timing counts must be non-negative integers adding up to
+notesHit. The site accepts older submissions omitting all three. Misses equal
+notesTotal minus notesHit. Count each player’s best approved positive score
+once per song. Restrict seasonal sums to the selected 24 songs and season dates.
+
 ## Launch and manual refresh
 
-A signed GET to `/api/switch-hero/console/sync` returns version 1, serverTime,
+A signed GET to `/api/switch-hero/console/sync` returns version 1, scoring "best-sum", serverTime,
 charts (active SHA-256 IDs), records (chartHash, instrument, difficulty, score),
 overall (top ten) and season. An active season supplies name, 24 chart hashes
 and its top ten in board. The season field is null otherwise. Player summaries
-contain public displayName, rank, total placement points and songsPlayed.
+contain public displayName, rank, total raw score and songsPlayed.
 
 The worker retries the consented queue first. Network failures, unsigned error
 pages, authorization issues and rate limits retain submissions for retry. The

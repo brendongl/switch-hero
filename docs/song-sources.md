@@ -1,6 +1,9 @@
 # Song collections
 
-The title index contains title and artist metadata only. It groups a matching local or community chart by the game that featured the song. Different arrangements keep their own note data, difficulty levels and scores. Sound recordings, art and notes from the discs are outside this index.
+The title index is a checklist for catalog review. It has no recordings,
+art or note charts. Only the matching reviewed chart edition can receive
+a game category. Hold custom mappings for these titles outside the shared
+catalog until the correct edition is available.
 
 | Disc | Entries |
 |---|---:|
@@ -14,4 +17,4 @@ The title index contains title and artist metadata only. It groups a matching lo
 | [Guitar Hero Van Halen](https://en.wikipedia.org/wiki/Guitar_Hero:_Van_Halen) | 47 |
 | [Guitar Hero Warriors of Rock](https://en.wikipedia.org/wiki/List_of_songs_in_Guitar_Hero:_Warriors_of_Rock) | 93 |
 
-The Metallica count includes the three Wii bonus tracks. The lists include playable duels and exclude DLC. A song present on several discs can appear in several collections. Matching ignores case and basic punctuation. To include alternate spellings or assign other collections, use the SD card categories file described in the README.
+The Metallica count includes the three Wii bonus tracks. The lists include playable duels and exclude DLC. Separate editions require separate source checks.

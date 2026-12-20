@@ -45,5 +45,5 @@ struct Collection {
     std::vector<size_t> indices;
 };
 std::vector<Collection> collections(const fs::path &manifest, const std::vector<LibraryEntry> &songs,
-                                    const fs::path &titles = {});
+                                    const std::function<std::string(const fs::path &)> &digest = {});
 } // namespace fret
