@@ -1587,6 +1587,7 @@ int main(int argc, char **argv) {
         std::atomic<bool> stopRefresh{false};
         std::future<std::vector<Entry>> refresh;
         int refreshVersion = 0;
+        bool refreshTags = false;
         if (cached.empty())
             scanLibrary({});
         else {
@@ -1843,6 +1844,21 @@ int main(int argc, char **argv) {
         std::string sourceFilter;
         std::set<fs::path> official, assisted;
         std::map<fs::path, std::string> categoryHint;
+        // Changing a filter should only select rows from the verified catalog.
+        // Reopen and hash the charts on a library change, never on a menu tap.
+        auto filterEntries = [&]() {
+            const Collection *chosen = nullptr;
+            for (const auto &c : shelves)
+                if (c.group == filterGroup && c.label == filterLabel) chosen = &c;
+            if (!chosen) filterGroup.clear(), filterLabel.clear();
+            entries.clear();
+            const auto &indices = chosen ? chosen->indices : shelves.front().indices;
+            for (auto i : indices) {
+                const auto &entry = allSongs[i];
+                if (sourceFilter.empty() || (official.count(entry.folder) != 0) == (sourceFilter == "Official"))
+                    entries.push_back(entry);
+            }
+        };
         auto refreshShelves = [&]() {
             shelves = collections(root / "categories.tsv", allSongs, online::chartHash);
             official.clear();
@@ -1858,17 +1874,7 @@ int main(int argc, char **argv) {
                         categoryHint.emplace(path, c.label);
                 }
             }
-            const Collection *chosen = nullptr;
-            for (const auto &c : shelves)
-                if (c.group == filterGroup && c.label == filterLabel) chosen = &c;
-            if (!chosen) filterGroup.clear(), filterLabel.clear();
-            entries.clear();
-            const auto &indices = chosen ? chosen->indices : shelves.front().indices;
-            for (auto i : indices) {
-                const auto &entry = allSongs[i];
-                if (sourceFilter.empty() || (official.count(entry.folder) != 0) == (sourceFilter == "Official"))
-                    entries.push_back(entry);
-            }
+            filterEntries();
         };
         refreshShelves();
         auto choices = [&]() {
@@ -2363,7 +2369,7 @@ int main(int argc, char **argv) {
                 filterGroup = shelves[size_t(which)].group;
                 filterLabel = which ? shelves[size_t(which)].label : "";
             }
-            refreshShelves();
+            filterEntries();
             selected = 0;
             sortEntries();
             for (size_t i = 0; i < entries.size(); ++i)
@@ -4596,6 +4602,8 @@ int main(int argc, char **argv) {
                 // Songs copied over FTP join the list once the server stops,
                 // the same way finished downloads do.
                 ftpCardChanged = false;
+                // FTP may replace categories.tsv without changing any song folder.
+                refreshTags = true;
                 refreshVersion = libraryVersion;
                 refresh = std::async(std::launch::async, [&root, known = allSongs, &stopRefresh] {
                     runInBackground();
@@ -4604,6 +4612,7 @@ int main(int argc, char **argv) {
             }
             if (downloader && screen != Screen::Download && !refresh.valid() && downloader->completed() != downloadsSeen) {
                 downloadsSeen = downloader->completed();
+                refreshTags = true;
                 refreshVersion = libraryVersion;
                 refresh = std::async(std::launch::async, [&root, known = allSongs, &stopRefresh] {
                     runInBackground();
@@ -4628,7 +4637,9 @@ int main(int argc, char **argv) {
                     return v;
                 };
                 // A scan or deletion since it started makes it stale; the next start checks again.
-                if (refreshVersion == libraryVersion && byFolder(fresh) != byFolder(allSongs)) {
+                const bool checkTags = refreshTags;
+                refreshTags = false;
+                if (refreshVersion == libraryVersion && (checkTags || byFolder(fresh) != byFolder(allSongs))) {
                     const fs::path keep = selected < entries.size() ? entries[selected].folder : fs::path();
                     allSongs = std::move(fresh);
                     refreshShelves();
