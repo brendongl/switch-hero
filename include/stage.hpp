@@ -7,6 +7,8 @@
 
 namespace fret::stage {
 struct Cues {
+    bool menu = false, duo = false;
+    int outfits = 0; // rock club, space crew, royal tour
     double time = 0;  // song seconds
     double beat = 0;  // beats since the start of the song (fractional)
     int combo = 0, multiplier = 1, hits = 0, misses = 0;

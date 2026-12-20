@@ -1,4 +1,37 @@
-# Switch Hero 0.4
+# Sip N Guitar 0.5.0
+
+Sip N Play’s café fork of [Switch Hero](https://github.com/R-drg/switch-hero).
+Keep the original folder and NRO filename so the existing launcher, scores and
+settings survive. The café build adds the staff splash, Rollie and the band,
+Wii guitar controls, per-player lefty settings, categories and opt-in online scores.
+Quickplay is selected by default. Under **Options → Customize → Band outfits**,
+choose Rock Club, Space Crew or Royal Tour. Each keeps the same animated performers.
+
+In the song list, press **blue** (X on a pad, C on a keyboard) for Categories.
+Strum up or down, green selects and red backs out. Choose All songs to clear
+the filter. The delete command is at the end of Categories and asks first.
+Orange changes sort order. Plus opens downloads. Songs can appear in multiple
+collections without duplicating the chart or splitting its local scores.
+
+Place optional UTF-8 `categories.tsv` in the songs folder. Use one line per
+membership with three tab-separated fields, folder name, category, collection.
+For example, a track can belong to Guitar Hero → From Guitar Hero III and to
+Sip N Play → Toad. Game labels describe song selections. Note charts may vary.
+New downloads appear under Sip N Play → Other downloads. Matching titles and
+artists also appear automatically in their [game collections](docs/song-sources.md).
+
+Online scores use the exact chart file, instrument and difficulty. A ranked
+Quickplay or Versus result offers a QR to link that seat. Sign out before
+handing over the guitar. Practice, no-fail, lenient timing and careers do not
+post scores. Keep the per-device configuration private. See
+[console API](docs/online-leaderboard-api.md).
+
+![Sip N Guitar with the Rock Club band](docs/sip-n-guitar.png)
+
+![Royal Tour in two-player Versus](docs/rollie-duo.png)
+
+## Upstream game guide
+
 
 A five-fret rhythm game for Nintendo Switch homebrew, written in C++17 and SDL2.
 It plays Clone Hero-style song folders, downloads charts from
@@ -447,9 +480,9 @@ for star power and the whammy bar. If the frets come out swapped (a different
 MissionControl build sends them on other buttons), rebind them in Options →
 Controls: in guitar mode that page edits the guitar's layout, and the menu
 shortcuts (green confirm, red back) follow it.
-Bluetooth needs the supplied **MissionControl guitar-extension patch** from
-[`integrations/missioncontrol/`](integrations/missioncontrol/README.md).
-Installing the game alone, or using stock MissionControl, isn't enough.
+The café uses its existing MissionControl configuration. Green through orange
+map to A, B, X, Y and ZL. D-pad up/down strum, Minus triggers power and
+Plus pauses. Leave the café's working firmware and pairings in place.
 
 In multiplayer, any seat can hold a Wii guitar: guitar mode gives every seat
 the guitar fret layout and strum bar, green joins the lobby and red leaves it.

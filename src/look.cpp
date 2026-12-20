@@ -1208,7 +1208,7 @@ void clearViewport() {
     SDL_RenderSetLogicalSize(renderer, W, H);
 }
 
-void setViewport(size_t player, size_t players) {
+void setViewport(size_t player, size_t players, bool stageVisible) {
     clearViewport(); // flushes, then starts from a known full-screen scale
     float baseScale = 1, ignored = 1;
     SDL_RenderGetScale(renderer, &baseScale, &ignored);
@@ -1217,7 +1217,7 @@ void setViewport(size_t player, size_t players) {
     const SDL_FRect pane = paneRect(player, players);
     // Fit 1280x720 inside the pane without distorting it, then centre it.
     const float s = std::min(pane.w / W, pane.h / H);
-    const float ox = pane.x + (pane.w - W * s) / 2, oy = pane.y + (pane.h - H * s) / 2;
+    const float ox = pane.x + (pane.w - W * s) / 2, oy = pane.y + (pane.h - H * s) / 2 + (stageVisible && players == 2 ? 137.f : 0.f);
     SDL_RenderSetScale(renderer, baseScale * s, baseScale * s);
     // Viewport units are pre-scale, so the offset divides by the same scale.
     const SDL_Rect vp{int(std::lround(ox / s)), int(std::lround(oy / s)), W, H};

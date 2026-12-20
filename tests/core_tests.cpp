@@ -315,6 +315,28 @@ int main(int argc, char **argv) {
             check(folderSignature(x) != folderSignature(y), "a new file changes the signature");
 
             auto first = fret::scanLibrary(root, {});
+            {
+                auto manifest = root / "categories.tsv";
+                const auto folder = first.at(0).folder.filename().string();
+                std::ofstream(manifest) << folder << "\tGuitar Hero\tFrom Guitar Hero III\r\n"
+                    << folder << "\tGuitar Hero\tFrom Guitar Hero III\n"
+                    << folder << "\tSip N Play\tToad\nunknown\tGhost\tGhost\n";
+                auto c = fret::collections(manifest, first);
+                check(c.size() == 4 && c[0].indices.size() == first.size() &&
+                      c[1].indices.size() == 1 && c[1].label == "From Guitar Hero III" &&
+                      c[2].indices == c[1].indices && c[3].indices.size() == first.size()-1,
+                      "multiple categories, no duplicates or ghosts, new downloads remain visible");
+                fs::remove(manifest);
+                const auto titles = root / "titles-test.tsv";
+                std::ofstream(titles) << "Song 1\tThe Artist\tGuitar Hero\tFrom Guitar Hero III\n";
+                auto example = first;
+                for (auto &e : example) e.name = "SONG-1", e.artist = "The Artist";
+                example[1].artist = "Another Artist";
+                c = fret::collections(manifest, example, titles);
+                check(c.size() == 3 && c[1].indices.size() == example.size()-1 &&
+                      c[2].indices.size() == example.size(), "game tags auto-match artists and keep new downloads");
+                fs::remove(titles);
+            }
             check(first.size() == 8 && first[0].signature != 0, "library scan finds every song");
             auto known = first;
             known[0].name = "Cached title"; // same files: the cached title must be reused as is

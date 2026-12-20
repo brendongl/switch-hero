@@ -37,3 +37,13 @@ std::vector<LibraryEntry> loadLibraryCache(const fs::path &file);
 // Throws when the file cannot be written.
 void saveLibraryCache(const fs::path &file, const std::vector<LibraryEntry> &entries);
 } // namespace fret
+
+namespace fret {
+// An entry can belong to several collections. Categories only affect browsing.
+struct Collection {
+    std::string group, label;
+    std::vector<size_t> indices;
+};
+std::vector<Collection> collections(const fs::path &manifest, const std::vector<LibraryEntry> &songs,
+                                    const fs::path &titles = {});
+} // namespace fret

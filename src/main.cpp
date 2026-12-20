@@ -107,6 +107,7 @@ struct Settings {
     // to lose. Split-screen multiplies everything else on screen, so this is
     // the first switch to reach for when frames drop.
     bool filmGrain = true;
+    int outfits = 0;
     bool stage = true; // the band, lights and crowd behind the highway
     int sortMode = 0;           // song list order: 0 title, 1 artist, 2 best stars
     int hitWindow = 1;          // 0 strict, 1 normal, 2 lenient
@@ -167,6 +168,8 @@ struct Settings {
                 backgroundVideo = v != 0;
             if (k == "lyrics")
                 lyrics = v != 0;
+            if (k == "outfits")
+                outfits = whole(v, 0, 2);
             if (k == "stage")
                 stage = v != 0;
             if (k == "sort_mode")
@@ -218,7 +221,7 @@ struct Settings {
         f << "audio_ms " << audioMs << "\nvideo_ms " << videoMs << "\ntravel " << travel << "\ngamepad "
           << gamepad << "\nwii_guitar " << wiiGuitar << "\nno_fail " << noFail << "\npart " << part
           << "\ndifficulty " << difficulty << "\nlefty " << lefty << "\ntiming_overlay " << timingOverlay
-          << "\nfilm_grain " << filmGrain << "\nstage " << stage
+          << "\nfilm_grain " << filmGrain << "\nstage " << stage << "\noutfits " << outfits
           << "\nsort_mode " << sortMode << "\nhit_window " << hitWindow << "\nmusic_volume " << musicVolume
           << "\nsfx_volume " << sfxVolume << "\nhighway " << highway << "\npalette " << palette << "\nrumble " << rumble
           << "\nhit_ratings " << hitRatings << "\nbackground_video " << backgroundVideo << "\nlyrics " << lyrics << '\n';
@@ -1262,7 +1265,7 @@ void menu(float cx, float y, float spacing, const std::vector<std::string> &item
 
 // The options screens: a short list of categories, each opening its own page,
 // so every setting sits under a name that says what it is for.
-enum class Opt { Mode, NoFail, HitWindow, Speed, Lefty, TimingOverlay, FilmGrain, Music, Effects, CalibrateAudio, AudioOffset, CalibrateVideo, VideoOffset, Fret, Test, Reset, Language, Highway, Palette, Rumble, HitRatings, BackgroundVideo, Lyrics, Stage };
+enum class Opt { Mode, NoFail, HitWindow, Speed, Lefty, TimingOverlay, FilmGrain, Music, Effects, CalibrateAudio, AudioOffset, CalibrateVideo, VideoOffset, Fret, Test, Reset, Language, Highway, Palette, Rumble, HitRatings, BackgroundVideo, Lyrics, Stage, Outfits };
 struct OptionRow {
     Opt id;
     int fret = 0;
@@ -1338,6 +1341,9 @@ std::vector<OptionRow> optionRows(int page, const Settings &s, bool confirmReset
         auto of = [](int i, size_t n) { return std::to_string(i + 1) + " / " + std::to_string(n); };
         rows.push_back({Opt::Stage, 0, tr("Stage"), tr(s.stage ? "ON" : "OFF"),
                         tr("The band, lights and crowd behind the highway. Off shows the plain wall."), true});
+        static const char *const outfitNames[] = {"ROCK CLUB", "SPACE CREW", "ROYAL TOUR"};
+        rows.push_back({Opt::Outfits, 0, tr("Band outfits"), tr(outfitNames[s.outfits]),
+                        tr("Change Rollie's costumes on the main menu and on stage."), true});
         rows.push_back({Opt::Highway, 0, tr("Highway"), tr(highwayThemes[size_t(s.highway)].name),
                         tr("The board the notes run down. Frets, rails and the far end change with it."), true, "",
                         of(s.highway, highwayThemes.size())});
@@ -1455,7 +1461,7 @@ int main(int argc, char **argv) {
             std::cout << "assets/gems.bin matches the renderer\n";
             return 0;
         }
-        std::vector<Entry> entries;
+        std::vector<Entry> entries, allSongs;
         if (inspect) {
             for (auto &f : scanSongs(root)) {
                 Entry e;
@@ -1519,7 +1525,7 @@ int main(int argc, char **argv) {
             if (smoke)
                 return;
             try {
-                saveLibraryCache(libraryPath, entries);
+                saveLibraryCache(libraryPath, allSongs);
             } catch (const std::exception &e) {
                 SDL_Log("Sip N Guitar: %s", e.what());
             }
@@ -1560,7 +1566,7 @@ int main(int argc, char **argv) {
                 SDL_PumpEvents();
                 draw();
             } while (walk.wait_for(std::chrono::milliseconds(16)) != std::future_status::ready);
-            entries = walk.get(); // rethrows anything the walk threw
+            allSongs = entries = walk.get(); // rethrows anything the walk threw
             draw(); // the full bar, once
             ++libraryVersion;
             saveLibrary();
@@ -1583,7 +1589,7 @@ int main(int argc, char **argv) {
         if (cached.empty())
             scanLibrary({});
         else {
-            entries = cached;
+            allSongs = entries = cached;
             refreshVersion = libraryVersion;
             refresh = std::async(std::launch::async, [&root, cached, &stopRefresh] {
                 runInBackground();
@@ -1640,6 +1646,7 @@ int main(int argc, char **argv) {
         };
         // What the band wears on stage: the equipped shop items, or one being previewed.
         auto dress = [&](stage::Cues &c, const career::Item *preview) {
+            c.outfits = settings.outfits;
             auto colour = [&](const std::string &id, unsigned fallback) {
                 const career::Item *i = career::findItem(id);
                 return i ? i->color : fallback;
@@ -1696,8 +1703,8 @@ int main(int argc, char **argv) {
             SDL_JoystickSetVirtualAxis(virtualPad, 5, -32768);
         }
         Controller controller;
-        if (smokeGuitar)
-            settings.wiiGuitar = true;
+        if (smoke)
+            settings.wiiGuitar = smokeGuitar;
         if (smokeVideo)
             settings.backgroundVideo = true;
         Audio audio;
@@ -1828,6 +1835,41 @@ int main(int argc, char **argv) {
                 if (entries[i].folder == keep)
                     selected = i;
         };
+        std::vector<Collection> shelves;
+        std::string group, filterGroup, filterLabel;
+        bool browsing = false;
+        size_t cursor = 0;
+#ifdef __SWITCH__
+        const fs::path discIndex = "romfs:/game-titles.tsv";
+#else
+        const fs::path discIndex = "assets/game-titles.tsv";
+#endif
+        auto refreshShelves = [&]() {
+            shelves = collections(root / "categories.tsv", allSongs, discIndex);
+            entries = allSongs;
+            for (const auto &c : shelves)
+                if (c.group == filterGroup && c.label == filterLabel) {
+                    entries.clear();
+                    for (auto i : c.indices) entries.push_back(allSongs[i]);
+                    return;
+                }
+            filterGroup.clear();
+            filterLabel.clear();
+        };
+        refreshShelves();
+        auto choices = [&]() {
+            std::vector<std::pair<std::string, int>> rows;
+            for (size_t i = 0; i < shelves.size(); ++i) {
+                const auto &c = shelves[i];
+                if (group == c.group)
+                    rows.emplace_back(c.label, int(i));
+                else if (group.empty() && std::none_of(rows.begin(), rows.end(),
+                              [&](const auto &p) { return p.first == c.group; }))
+                    rows.emplace_back(c.group, -1);
+            }
+            if (group.empty() && !entries.empty()) rows.emplace_back("Delete selected song...", -2);
+            return rows;
+        };
         std::string jumpLabel;
         double jumpShownAt = -1;
         sortEntries();
@@ -1837,7 +1879,7 @@ int main(int argc, char **argv) {
                 selected = i;
         int settingRow = 0, remapping = -1;
         // Menu cursors. optionsPage is -1 on the category list.
-        int mainRow = 0, pauseRow = 0, resultRow = 0, optionsPage = -1, optionsTop = 0;
+        int mainRow = 2, pauseRow = 0, resultRow = 0, optionsPage = -1, optionsTop = 0;
         bool confirmReset = false;
         // Deleting a song from the list asks first; row 0 keeps it.
         bool confirmDelete = false;
@@ -2256,6 +2298,17 @@ int main(int argc, char **argv) {
             loadPending = !entries.empty();
         };
         // Loads the selected song right now, for the places that need it at once.
+        auto applyShelf = [&](size_t which) {
+            const auto keep = selected < entries.size() ? entries[selected].folder : fs::path();
+            filterGroup = shelves[which].group;
+            filterLabel = which ? shelves[which].label : "";
+            refreshShelves();
+            selected = 0;
+            sortEntries();
+            for (size_t i = 0; i < entries.size(); ++i)
+                if (entries[i].folder == keep) selected = i;
+            selectEntry();
+        };
         auto loadSelected = [&]() {
             selectEntry();
             loadPending = false;
@@ -2302,7 +2355,7 @@ int main(int argc, char **argv) {
         // The final boss's song: Shout at the Devil when the library has it,
         // otherwise the heaviest chart the library has.
         auto bossSong = [&](const std::vector<career::Tier> &tiers) {
-            for (const auto &e : entries) {
+            for (const auto &e : allSongs) {
                 std::string n = e.name;
                 for (auto &ch : n)
                     ch = char(std::tolower(static_cast<unsigned char>(ch)));
@@ -2334,7 +2387,7 @@ int main(int argc, char **argv) {
             career::Gig boss;
             if (inferno)
                 boss = bossSong({});
-            for (const auto &e : entries)
+            for (const auto &e : allSongs)
                 if (e.error.empty() && (boss.folder.empty() || e.folder.filename().string() != boss.folder))
                     pool.push_back({e.folder, e.name, e.artist});
             auto count = setlistCount = std::make_shared<SetlistCount>();
@@ -2420,6 +2473,7 @@ int main(int argc, char **argv) {
         };
         // Fresh run state shared by a whole song and each practice loop.
         auto newRun = [&]() {
+            stage::reset();
             session = std::make_unique<Session>(*song, song->tracks[trackIndex]);
             session->gamepadMode = settings.gamepad && !settings.wiiGuitar;
             session->noFail = (settings.noFail || practiceMode) && !duelRun;
@@ -2889,7 +2943,8 @@ int main(int argc, char **argv) {
             // Guitar frets act as menu shortcuts only outside gameplay.
             // Holding Minus for two seconds always gets back to the song list on
             // normal controls, whatever the controller mode is set to.
-            if (buttons & bit(4)) {
+            if ((buttons & bit(4)) && !((screen == Screen::Playing || screen == Screen::Countdown) &&
+                                         settings.controls().star == 4)) {
                 if (!escapeStart)
                     escapeStart = SDL_GetTicks64();
                 else if (SDL_GetTicks64() - escapeStart > 2000 && screen != Screen::Library &&
@@ -2919,7 +2974,7 @@ int main(int argc, char **argv) {
             // play and the resume count-in, while calibration takes taps, while
             // rebinding a fret (B may be the button being bound), in the
             // controller test (B is pressed to test it), or in Wii guitar mode,
-            // where it is the orange fret. Minus still works everywhere.
+            // where red already backs out. Minus powers the guitar during play.
             const bool bBacks = !settings.wiiGuitar && screen != Screen::Playing && screen != Screen::Countdown &&
                                 !(screen == Screen::Calibrate && !calibration.done()) && remapping < 0 && !diagnostics;
             back = back || (bBacks && press(0));
@@ -3363,6 +3418,7 @@ int main(int argc, char **argv) {
                     try {
                         deleteSong(root, doomed.folder);
                         const std::string name = doomed.folder.filename().string();
+                        chartHashes.erase(doomed.folder.string());
                         scores.forget(name);
                         try {
                             scores.save(scoresPath);
@@ -3370,7 +3426,10 @@ int main(int argc, char **argv) {
                         }
                         if (settings.lastSong == name)
                             settings.lastSong.clear();
-                        entries.erase(entries.begin() + std::ptrdiff_t(selected));
+                        allSongs.erase(std::remove_if(allSongs.begin(), allSongs.end(),
+                            [&](const Entry &e) { return e.folder == doomed.folder; }), allSongs.end());
+                        refreshShelves();
+                        sortEntries();
                         ++libraryVersion;
                         saveLibrary();
                         selected = entries.empty() ? 0 : std::min(selected, entries.size() - 1);
@@ -3385,16 +3444,43 @@ int main(int argc, char **argv) {
                     }
                 }
             } else if (screen == Screen::Library) {
-                // In Wii guitar mode X is the guitar's Minus (the patch maps it
-                // there for star power), so only the blue fret deletes.
-                if (!entries.empty() && ((!settings.wiiGuitar && press(3)) || (guitarMenu && press(blueFret)) ||
-                                         key(SDL_SCANCODE_DELETE) ||
-                                         key(SDL_SCANCODE_X))) {
+                const bool browse = (settings.wiiGuitar ? guitarMenu && press(blueFret) : press(3)) ||
+                                    key(SDL_SCANCODE_C);
+                if (browsing) {
+                    auto rows = choices();
+                    if (rows.empty()) { group.clear(); rows = choices(); }
+                    cursor %= rows.size();
+                    if (up || down) {
+                        cursor = (cursor + (down ? 1 : rows.size() - 1)) % rows.size();
+                        audio.playSfx(Sfx::Move);
+                    } else if (back || browse) {
+                        if (group.empty() || browse) browsing = false;
+                        group.clear();
+                        cursor = 0;
+                        audio.playSfx(Sfx::Back);
+                    } else if (accept) {
+                        const auto &row = rows[cursor];
+                        audio.playSfx(Sfx::Select);
+                        if (row.second == -1) group = row.first;
+                        else {
+                            browsing = false;
+                            if (row.second == -2) confirmDelete = true, deleteRow = 0;
+                            else applyShelf(size_t(row.second));
+                        }
+                        cursor = 0;
+                    }
+                } else if (browse) {
+                    browsing = true;
+                    group.clear();
+                    cursor = 0;
+                    audio.playSfx(Sfx::Toggle);
+                } else if (!entries.empty() && (key(SDL_SCANCODE_DELETE) || key(SDL_SCANCODE_X))) {
                     confirmDelete = true, deleteRow = 0;
                     audio.playSfx(Sfx::Toggle);
                 } else if (back) {
                     audio.playSfx(Sfx::Back);
                     message.clear();
+                    if (!filterLabel.empty()) applyShelf(0);
                     // Leaving the list drops out of multiplayer too, so coming
                     // back in through Quickplay is single player again.
                     multiplayer = false;
@@ -3456,9 +3542,9 @@ int main(int argc, char **argv) {
                             audio.playSfx(Sfx::Back);
                     }
                 }
-                if (screen == Screen::Library && (secondary || key(SDL_SCANCODE_TAB)))
+                if (!browsing && screen == Screen::Library && (secondary || key(SDL_SCANCODE_TAB)))
                     openOptions();
-                if (screen == Screen::Library && (press(6) || key(SDL_SCANCODE_O)))
+                if (!browsing && screen == Screen::Library && (press(6) || key(SDL_SCANCODE_O)))
                     openDownloads();
             } else if (screen == Screen::Select) {
                 // Handing the guitar over: player one signs out before the song.
@@ -3660,7 +3746,11 @@ int main(int argc, char **argv) {
                             // Pick up what was downloaded, and land on the newest one.
                             if (downloads.downloads != downloadsSeen) {
                                 downloadsSeen = downloads.downloads;
-                                scanLibrary(entries);
+                                scanLibrary(allSongs);
+                                filterLabel.clear();
+                                filterGroup.clear();
+                                refreshShelves();
+                                chartHashes.clear();
                                 sortEntries();
                                 for (size_t i = 0; i < entries.size(); ++i)
                                     if (entries[i].folder.filename() == downloads.lastFolder)
@@ -3818,6 +3908,12 @@ int main(int argc, char **argv) {
                                 audio.playSfx(Sfx::Toggle, .8f);
                         }
                         break;
+                    case Opt::Outfits:
+                        if (delta || accept) {
+                            settings.outfits = (settings.outfits + (delta < 0 ? 2 : 1)) % 3;
+                            if (accept) audio.playSfx(Sfx::Toggle, .8f);
+                        }
+                        break;
                     case Opt::Lyrics:
                         if (delta || accept) {
                             settings.lyrics = !settings.lyrics;
@@ -3960,9 +4056,10 @@ int main(int argc, char **argv) {
                         // seat the guitar fret layout and the strum bar.
                         uint8_t playerFrets =
                             seatFrets(settings.wiiGuitar, held, settings.pad.frets, settings.guitar.frets);
-                        if ((hit & bit(ctl.star)) && !attacking)
+                        const auto actions = playActions(ctl, hit);
+                        if (actions.power && !attacking)
                             (*multi)[i].activate();
-                        else if ((hit & bit(ctl.star)) && seatArmed[i] > 0 && !multi->isOut(i))
+                        else if (actions.power && seatArmed[i] > 0 && !multi->isOut(i))
                             throwAttack(i, time);
                         // A broken string kills a fret until it is mashed back on.
                         if (auto &fx = seatFx[i]; fx.kind == duel::Attack::String && time < fx.until) {
@@ -3979,7 +4076,7 @@ int main(int argc, char **argv) {
                         seatFretsNow[i] = playerFrets;
                         auto &p = (*multi)[i];
                         p.whammy(seatWhammy, time);
-                        p.update(time, playerFrets, strummed(hit, ctl.open), bool(hit & bit(ctl.open)),
+                        p.update(time, playerFrets, actions.strum, actions.open,
                                  seatPressTime(time, seatStamp));
                         if (attacking)
                             while (p.power >= .25) { // each star phrase arms an attack instead
@@ -4113,7 +4210,8 @@ int main(int argc, char **argv) {
                     audio.playSfx(Sfx::Back);
                     screen = Screen::Paused;
                 } else {
-                    const bool throwing = press(ctl.star) || key(SDL_SCANCODE_LSHIFT);
+                    const auto actions = playActions(ctl, pressed);
+                    const bool throwing = actions.power || key(SDL_SCANCODE_LSHIFT);
                     if (duelState) {
                         if (throwing && duelState->fire(time) != duel::Attack::None)
                             audio.playSfx(Sfx::StarPower);
@@ -4129,8 +4227,8 @@ int main(int argc, char **argv) {
                     if (keys[SDL_SCANCODE_W])
                         whammyInput = float(.5 + .5 * std::sin(now() * 25));
                     session->whammy(whammyInput, time);
-                    session->update(time, playFrets, up || down || press(ctl.open) || key(SDL_SCANCODE_SPACE),
-                                    press(ctl.open) || key(SDL_SCANCODE_SPACE), pressTime(time));
+                    session->update(time, playFrets, up || down || actions.strum || key(SDL_SCANCODE_SPACE),
+                                    actions.open || key(SDL_SCANCODE_SPACE), pressTime(time));
                     if (duelState)
                         while (session->power >= .25) { // each star phrase arms an attack instead
                             session->power -= .25;
@@ -4330,7 +4428,7 @@ int main(int argc, char **argv) {
                 }
             } else if (screen == Screen::Countdown) {
                 const double left = 3 - (now() - countdownAt);
-                if (pause || back) {
+                if (pause || (back && !(ctl.star == 4 && press(4)))) {
                     audio.playSfx(Sfx::Back);
                     screen = Screen::Paused;
                 } else if (left <= 0) {
@@ -4425,7 +4523,7 @@ int main(int argc, char **argv) {
                 // the same way finished downloads do.
                 ftpCardChanged = false;
                 refreshVersion = libraryVersion;
-                refresh = std::async(std::launch::async, [&root, known = entries, &stopRefresh] {
+                refresh = std::async(std::launch::async, [&root, known = allSongs, &stopRefresh] {
                     runInBackground();
                     return fret::scanLibrary(root, known, {}, &stopRefresh);
                 });
@@ -4433,7 +4531,7 @@ int main(int argc, char **argv) {
             if (downloader && screen != Screen::Download && !refresh.valid() && downloader->completed() != downloadsSeen) {
                 downloadsSeen = downloader->completed();
                 refreshVersion = libraryVersion;
-                refresh = std::async(std::launch::async, [&root, known = entries, &stopRefresh] {
+                refresh = std::async(std::launch::async, [&root, known = allSongs, &stopRefresh] {
                     runInBackground();
                     return fret::scanLibrary(root, known, {}, &stopRefresh);
                 });
@@ -4449,16 +4547,17 @@ int main(int argc, char **argv) {
                     fresh = refresh.get();
                 } catch (const std::exception &e) {
                     SDL_Log("Sip N Guitar: %s", e.what());
-                    fresh = entries;
+                    fresh = allSongs;
                 }
                 auto byFolder = [](std::vector<Entry> v) {
                     std::sort(v.begin(), v.end(), [](const Entry &a, const Entry &b) { return a.folder < b.folder; });
                     return v;
                 };
                 // A scan or deletion since it started makes it stale; the next start checks again.
-                if (refreshVersion == libraryVersion && byFolder(fresh) != byFolder(entries)) {
+                if (refreshVersion == libraryVersion && byFolder(fresh) != byFolder(allSongs)) {
                     const fs::path keep = selected < entries.size() ? entries[selected].folder : fs::path();
-                    entries = std::move(fresh);
+                    allSongs = std::move(fresh);
+                    refreshShelves();
                     bool kept = false;
                     for (size_t i = 0; i < entries.size(); ++i)
                         if (entries[i].folder == keep)
@@ -4792,10 +4891,22 @@ int main(int argc, char **argv) {
                 text(640, 600, tr("you can change it later in options"), sub);
                 hints({{glyphAccept, tr("SELECT")}});
             } else if (screen == Screen::Main) {
-                wall(ui, ink::crt);
-                // The logo, then the menu in three groups (careers, playing, the
-                // rest) with air between them; what the row under the cursor
-                // does is said once, on the right, under the mixtape.
+                if (settings.stage) {
+                    stage::Cues c;
+                    c.menu = true;
+                    c.outfits = settings.outfits;
+                    c.time = ui;
+                    c.beat = ui * 2.;
+                    c.venue = 7;
+                    c.multiplier = 4;
+                    c.meter = .96;
+                    c.pyro = true;
+                    stage::draw(c);
+                    rect(0, 0, 510, H, {6, 6, 14, 222});
+                } else {
+                    wall(ui, ink::crt);
+                    burnedCd(930, 306, 190, ui);
+                }
                 auto title = stencil(88, ink::chrome, {116, 122, 138, 255});
                 title.glow = alpha(ink::crt, .55f), title.glowSpread = 1.2f;
                 text(70, 34, "SIP N", title);
@@ -4806,14 +4917,13 @@ int main(int argc, char **argv) {
                 text(452, 176, "\\m/", marker(34, {150, 152, 166, 255}, -14));
                 star(1210, 96, 18, 12, {255, 198, 44, 255}, {18, 18, 22, 255});
                 star(40, 600, 13, -8, {226, 32, 44, 255}, {18, 18, 22, 255});
-                burnedCd(930, 306, 190, ui);
                 tape(930, 544, 230, 56, -3);
                 {
                     auto s = marker(26, ink::marker, -3);
                     s.align = Align::Center;
                     text(930, 526, tr(entries.size() == 1 ? "{} SONG" : "{} SONGS", entries.size()), s);
                 }
-                menu(300, 276, 40,
+                menu(252, 276, 40,
                      {tr("CAREER"), tr("BAND CAREER"), tr("QUICKPLAY"), tr("PRACTICE"), tr("MULTIPLAYER"), tr("BATTLE"),
                       tr("DOWNLOAD SONGS"), tr("OPTIONS"), tr("QUIT")},
                      mainRow, ui, 400, 24, {}, {2, 6}, 14);
@@ -5318,7 +5428,9 @@ int main(int argc, char **argv) {
             } else if (screen == Screen::Library) {
                 wall(ui, ink::crt);
                 text(58, 24, tr(practiceMode ? "PRACTICE" : battleRun && multiplayer ? "BATTLE" : "QUICKPLAY"), stencil(74, ink::chrome, {116, 122, 138, 255}));
-                text(72, 110, tr("pick a track off the mixtape"), marker(26, {198, 200, 212, 255}, -3));
+                auto collectionText = marker(26, {198, 200, 212, 255}, -3);
+                collectionText.maxWidth = 380;
+                text(72, 110, filterLabel.empty() ? tr("pick a track off the mixtape") : filterLabel, collectionText);
                 text(470, 118, "\\m/", marker(34, {150, 152, 166, 255}, -14));
                 if (!entries.empty()) {
                     // Current order, on a strip of tape like a label on the case.
@@ -5491,8 +5603,28 @@ int main(int argc, char **argv) {
                            {glyphBack, tr("BACK")},
                            {glyphAlt, tr("OPTIONS")},
                            {"+", tr("DOWNLOAD")},
-                           {settings.wiiGuitar ? fretGlyph(3) : "X", tr("DELETE")},
+                           {settings.wiiGuitar ? fretGlyph(3) : "X", tr("CATEGORIES")},
                            {settings.wiiGuitar ? fretGlyph(4) : "ZR", tr("SORT")}});
+                if (browsing) {
+                    rect(0, 0, W, H, {6, 6, 14, 247});
+                    text(110, 36, group.empty() ? "CATEGORIES" : group, stencil(58, ink::chrome, ink::dim));
+                    if (group == "Guitar Hero" || group == "Band Hero")
+                        text(112, 100, "Songs by game   /   Charts may differ from the originals", body(18, ink::dim));
+                    const auto rows = choices();
+                    const int first = std::clamp(int(cursor) - 4, 0, std::max(0, int(rows.size()) - 9));
+                    for (int j = first; j < int(rows.size()) && j < first + 9; ++j) {
+                        const auto &row = rows[j];
+                        const int y = 134 + (j - first) * 56;
+                        const bool on = size_t(j) == cursor;
+                        if (on) rect(92, y - 8, 1096, 52, ink::acid);
+                        auto label = body(28, on ? ink::marker : row.second == -2 ? ink::dim : ink::white);
+                        label.maxWidth = 890;
+                        text(122, y, row.first, label);
+                        label.align = Align::Right;
+                        text(1150, y, row.second < 0 ? ">" : std::to_string(shelves[row.second].indices.size()), label);
+                    }
+                    hints({{glyphAccept, tr("SELECT")}, {glyphBack, tr("BACK")}});
+                }
             } else if (screen == Screen::Settings) {
                 wall(ui, ink::crt);
                 text(58, 24, tr("OPTIONS"), stencil(78, ink::chrome, {116, 122, 138, 255}));
@@ -6092,8 +6224,10 @@ int main(int argc, char **argv) {
                 // A band (or a battle) plays on a stage instead: the venue, the
                 // band, and the rival when there is one. A song's own video,
                 // when the player turned videos on, takes the stage's place.
-                if (multiMode != MultiMode::Versus && settings.stage && !video.active()) {
+                const bool liveStage = settings.stage && !video.active();
+                if (liveStage) {
                     stage::Cues cues;
+                    cues.duo = n == 2;
                     cues.time = time;
                     cues.beat = song->tickAt(time) / song->resolution;
                     int best = 1;
@@ -6134,7 +6268,7 @@ int main(int argc, char **argv) {
                 for (size_t i = 0; i < (stageOnly ? 0 : n); ++i) {
                     const auto &p = (*multi)[i];
                     const auto &seat = seats[i < lobbySeats.size() ? lobbySeats[i] : i];
-                    look::setViewport(i, n);
+                    look::setViewport(i, n, liveStage);
                     look::setPalette(size_t(seat.palette)); // prepared when the song started
                     looks.highway = seat.highway;
                     // An attack bends this player's board: mirrored, or the notes rushing in.
@@ -6262,7 +6396,7 @@ int main(int argc, char **argv) {
                 if (!stageOnly) {
                     const SDL_Color seam{20, 20, 24, 235};
                     if (n == 2)
-                        rect(W / 2 - 2, 0, 4, H, seam);
+                        rect(W / 2 - 2, liveStage ? 360 : 0, 4, H, seam);
                     else if (n > 2) {
                         rect(W / 2 - 2, 0, 4, H, seam);
                         rect(0, H / 2 - 2, W, 4, seam);
@@ -7069,7 +7203,7 @@ int main(int argc, char **argv) {
                     (o == "band" || o == "bandsetup" || o == "battle" || o == "multi")) {
                     // Band career, battles and band play, for screenshots:
                     // SWITCH_HERO_OPEN=band|bandsetup|battle|multi, SWITCH_HERO_BEATEN=n (rivals beaten),
-                    // SWITCH_HERO_MULTI=band|duel|battle, SWITCH_HERO_PLAYERS=2..4, SWITCH_HERO_SONG=part of a title,
+                    // SWITCH_HERO_MULTI=versus|band|duel|battle, SWITCH_HERO_PLAYERS=2..4, SWITCH_HERO_SONG=part of a title,
                     // SWITCH_HERO_RESULT=win|lose, SWITCH_HERO_FX=lefty|speed|blackout|string (on player one).
                     bandCareer = true;
                     career = career::Career{};
@@ -7109,7 +7243,7 @@ int main(int argc, char **argv) {
                         std::string want = std::getenv("SWITCH_HERO_SONG") ? std::getenv("SWITCH_HERO_SONG") : "";
                         fs::path folder = multiMode == MultiMode::BandDuel ? root / career.tiers.back().duel.folder
                                                                            : root / career.tiers[careerTier].songs[0].folder;
-                        for (const auto &e : entries)
+                        for (const auto &e : allSongs)
                             if (!want.empty() && e.name.find(want) != std::string::npos)
                                 folder = e.folder;
                         song = std::make_unique<Song>(loadSong(folder));
@@ -7121,6 +7255,10 @@ int main(int argc, char **argv) {
                             if (lobbyParts.size() > 1 && p == 1)
                                 seats[1].partRow = 1; // the bass, when the song has one
                             seats[size_t(p)].diffRow = nearestDifficulty(*song, lobbyParts[size_t(seats[size_t(p)].partRow)], 2);
+                        }
+                        if (m == "versus") {
+                            multiMode = MultiMode::Versus;
+                            careerRun = bandCareer = false;
                         }
                         startMulti();
                         if (!std::getenv("SWITCH_HERO_COUNTDOWN")) {
@@ -7182,7 +7320,11 @@ int main(int argc, char **argv) {
                 }
                 if (o == "duel" && session && frames > 0)
                     session->meter = .7;
-                if (frames == 0 && o == "menu")
+                if (frames == 0 && o == "categories") {
+                    screen = Screen::Library;
+                    browsing = true;
+                    if (std::getenv("SWITCH_HERO_GROUP")) group = std::getenv("SWITCH_HERO_GROUP");
+                } else if (frames == 0 && o == "menu")
                     screen = Screen::Main, mainRow = std::getenv("SWITCH_HERO_ROW") ? std::atoi(std::getenv("SWITCH_HERO_ROW")) : 1;
                 else if (frames == 0 && (screen == Screen::Main || screen == Screen::Language)) {
                     if (o == "setup") {
@@ -7190,7 +7332,7 @@ int main(int argc, char **argv) {
                     } else {
                         if (!career.active) {
                             std::vector<career::SetlistSong> pool;
-                            for (const auto &e : entries)
+                            for (const auto &e : allSongs)
                                 if (e.error.empty())
                                     pool.push_back({e.folder, e.name, e.artist});
                             career.tiers = career::buildSetlists(pool, career.difficulty);

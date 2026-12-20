@@ -53,7 +53,7 @@ void shutdown();
 // Anything that must cover the whole screen - the wall behind, and grade()
 // above all - belongs outside the pair, or it is drawn once per player and the
 // seams show.
-void setViewport(size_t player, size_t players);
+void setViewport(size_t player, size_t players, bool stageVisible = false);
 void clearViewport();
 // Where player `p`'s pane sits, in screen units, for drawing the dividers.
 SDL_FRect paneRect(size_t player, size_t players);

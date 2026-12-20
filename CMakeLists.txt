@@ -59,7 +59,7 @@ if(SWITCH_HERO_BUILD_GAME)
       ${SDL2_STATIC_LIBRARIES} ${VORBIS_STATIC_LIBRARIES} ${OPUS_STATIC_LIBRARIES} ${MPG123_STATIC_LIBRARIES}
       ${CURL_STATIC_LIBRARIES})
     nx_generate_nacp(OUTPUT switch-hero.nacp NAME "Sip N Guitar" AUTHOR "Sip N Play / Rodrigo Ferreira" VERSION "${PROJECT_VERSION}")
-    nx_create_nro(switch-hero NACP switch-hero.nacp ICON "${CMAKE_CURRENT_SOURCE_DIR}/icon.jpg"
+    nx_create_nro(switch-hero NACP switch-hero.nacp ICON "${CMAKE_CURRENT_SOURCE_DIR}/cafe-art/sip-n-guitar.jpg"
       ROMFS "${CMAKE_CURRENT_SOURCE_DIR}/assets")
   else()
     find_package(Threads REQUIRED)

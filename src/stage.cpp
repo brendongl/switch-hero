@@ -376,6 +376,93 @@ void trunk(const Rig &k, const Style &s) {
     }
     cylinder(k.neck - k.body.u * .04f, k.headC - k.head.u * .06f, .05f, .045f, s.skin, 6);
 }
+// Rollie, built in the performer's moving head frame. The eyes, grin and
+// pips are flat decals on the die, so they stay legible under coloured lights.
+enum class Outfit { Star, Punk, Midnight, Bandana };
+int tour = 0;
+void rollie(const Rig &k, Outfit outfit) {
+    const Frame &h = k.head;
+    const V3 c = k.headC + h.u * .115f;
+    const V3 ivory{1,.935f,.79f}, orange{1,.47f,.09f}, black{.07f,.045f,.09f},
+             red{.96f,.09f,.16f}, pink{1,.1f,.55f}, white{1,1,1};
+    auto p = [&](float x, float y, float z) { return h.at(c,x,y,z); };
+    // Orient a polygon on either a cheek or the front plane.
+    auto disc = [&](V3 centre, V3 x, V3 y, V3 normal, V3 tint, float inset=1.f) {
+        V3 prev = centre+y;
+        for (int j=1; j<=10; ++j) {
+            float a = .62831853f*j;
+            V3 next = centre + (x*std::sin(a)+y*std::cos(a))*((j&1)?inset:1.f);
+            flatTri(centre, prev, next, normal, tint);
+            prev = next;
+        }
+    };
+    auto front = [&](float x,float y,float w,float height,float z,V3 tint,float inset=1.f) {
+        disc(p(x,y,z),h.r*w,h.u*height,h.f,tint,inset);
+    };
+    emissive = true;
+    // Chamfered corners and a honey-coloured rim.
+    box(c,h,.225f,.225f,.205f,orange);
+    box(p(0,0,.009f),h,.211f,.211f,.206f,ivory);
+    const V3 accent = outfit==Outfit::Star ? pink : outfit==Outfit::Punk ? V3{.36f,1,.13f}
+                    : outfit==Outfit::Midnight ? V3{.21f,.76f,1} : red;
+    if (tour==1) {
+        box(p(0,.049f,.22f),h,.23f,.086f,.009f,black);
+        box(p(0,.094f,.235f),h,.219f,.009f,.005f,accent);
+    }
+    for(int side : {-1,1}) {
+        for(int j=-1;j<=1;++j)
+            disc(p(side*.228f,j*.119f,j*.105f),h.f*.046f,h.u*.046f,h.r*float(side),ivory);
+        float x=side*.092f;
+        if (!tour && outfit==Outfit::Star) front(x,.051f,.115f,.108f,.227f,pink,.55f);
+        bool shades = !tour && (outfit==Outfit::Star || outfit==Outfit::Bandana);
+        front(x,.052f,shades?.069f:.033f,.053f,.239f,tour==1?accent:black);
+        front(x-.009f,.072f,.012f,.015f,.247f,white);
+        if (!tour && outfit==Outfit::Punk) {
+            // The angled brows on the cafe's mohawk artwork.
+            flatQuad(p(x-side*.05f,.075f,.255f),p(x+side*.055f,.134f,.255f),
+                     p(x+side*.055f,.15f,.255f),p(x-side*.05f,.094f,.255f),h.f,black);
+        }
+    }
+    front(0,-.079f,.104f,.067f,.228f,black);
+    front(0,-.111f,.06f,.025f,.236f,red);
+    front(0,-.048f,.082f,.019f,.242f,white);
+    if (tour==1) {
+        // Headsets and antennae track each performer's head and drum strokes.
+        for (int side : {-1,1}) {
+            cylinder(p(side*.21f,.04f,0),p(side*.273f,.04f,0),.124f,.115f,black,8);
+            cylinder(p(side*.27f,.04f,0),p(side*.29f,.04f,0),.085f,.083f,accent,8);
+            V3 tip = p(side*.173f,.398f,0);
+            cylinder(p(side*.11f,.21f,0),tip,.019f,.012f,black,5);
+            ellipsoid(tip,h,.047f,.047f,.047f,accent,6,3);
+        }
+    } else if (tour==2) {
+        const V3 gold{1,.72f,.06f};
+        cylinder(p(0,.21f,0),p(0,.318f,0),.228f,.25f,gold,8);
+        for (int j=0;j<8;++j) {
+            float x = std::sin(j*.785398f), z = std::cos(j*.785398f);
+            V3 tip = p(x*.274f,(j&1)?.409f:.473f,z*.274f);
+            cylinder(p(x*.199f,.29f,z*.199f),tip,.097f,.008f,gold,5,false);
+            ellipsoid(tip,h,.03f,.03f,.03f,accent,5,3);
+        }
+        front(0,.272f,.055f,.057f,.28f,accent);
+    } else if (outfit==Outfit::Punk) {
+        for(int j=-2;j<=2;++j)
+            cylinder(p(0,.212f,j*.082f),p(0,.5f-.035f*std::abs(j),j*.13f),.082f,.006f,
+                     { .35f,.96f,.12f },6,false);
+    } else if (outfit==Outfit::Midnight) {
+        cylinder(p(0,.21f,0),p(0,.247f,0),.352f,.35f,black,12);
+        cylinder(p(0,.24f,0),p(0,.55f,0),.21f,.235f,{.12f,.09f,.16f},12);
+        cylinder(p(0,.254f,0),p(0,.322f,0),.218f,.222f,red,12,false);
+    } else if (outfit==Outfit::Bandana) {
+        box(p(0,.187f,0),h,.242f,.053f,.225f,red);
+        for (int j=-2;j<=2;++j) front(j*.093f,.188f,.018f,.018f,.24f,white);
+        for (int j : {-1,1}) cylinder(p(.218f,.17f,0),p(.37f,.16f+j*.13f,0),.037f,.062f,red,5);
+    } else {
+        for (int j : {-1,1}) cylinder(p(j*.125f,.2f,0),p(j*.145f,.365f,0),.092f,.003f,pink,5);
+    }
+    emissive = false;
+}
+
 void head(const Rig &k, const Style &s, float swing) {
     const Frame &h = k.head;
     const V3 c = k.headC;
@@ -493,7 +580,7 @@ void singer(const Show &s) {
                 nod, .17f);
     legs(k, ninaS);
     trunk(k, ninaS);
-    head(k, ninaS, 0);
+    rollie(k, Outfit::Star);
     // Mic stand in front of her.
     const V3 base = root + k.body.f * .38f;
     const V3 mic = k.headC + k.head.f * .17f + k.head.u * -.05f;
@@ -532,7 +619,7 @@ void guitarist(const Show &in) {
     caio.jacket = jacketColour;
     legs(k, caio);
     trunk(k, caio);
-    head(k, caio, s.failed ? 0 : (1 - s.ph) * s.energy * .8f - s.miss);
+    rollie(k, Outfit::Punk);
     const Axe g = strap(k, s.failed ? -.1f : (s.power ? 1.05f : .5f + .06f * std::sin(float(s.beat) * Pi * .5f)));
     axe(g, .48f, guitarFinish, false);
     int lane = -1;
@@ -558,7 +645,7 @@ void bassist(const Show &s) {
                 .22f);
     legs(k, lunaS);
     trunk(k, lunaS);
-    head(k, lunaS, 0);
+    rollie(k, Outfit::Midnight);
     const Axe g = strap(k, s.failed ? -.1f : .35f + (s.power ? .3f : 0));
     axe(g, .66f, {.62f, .1f, .14f}, true);
     const float walk = frac(s.beat / 4);
@@ -858,7 +945,7 @@ void drummer(const Show &s) {
         box(foot + V3{0, .05f, .04f}, .06f, .05f, .11f, bentoS.shoes);
     }
     trunk(k, bentoS);
-    head(k, bentoS, 0);
+    rollie(k, Outfit::Bandana);
     const float lift = s.failed ? .1f : std::sin(Pi * ph2) * (.1f + .14f * s.energy);
     const bool backbeat = beatNo % 2 == 1 && ph2 < .5f;
     const bool crashHit = beatNo % 4 == 0 && frac(s.beat) < .5f && s.energy > .45f;
@@ -1124,7 +1211,7 @@ void crowd(const Show &s, SDL_Color key, float level) {
 
 // Camera: cuts between shots every eight bars, a slow drift inside each, and
 // a push in while star power burns.
-void placeCamera(const Show &s) {
+void placeCamera(const Show &s, const Cues &c) {
     // The high view over the crowd is the main shot; the others are variations
     // of it, with the low hero angle kept rare so it still lands.
     const double shotLen = 32; // beats
@@ -1154,6 +1241,14 @@ void placeCamera(const Show &s) {
     from = from + (to - from) * (.14f * push);
     const float shake = ease(s.time - mem.powerStart, .5) * .06f;
     from = from + V3{std::sin(float(s.time) * 61) * shake, std::sin(float(s.time) * 47) * shake, 0};
+    cam = Camera{};
+    if (c.menu) {
+        cam.cx=895; cam.cy=335; cam.focal=753;
+        from={-2.4f,2.15f,6.9f}; to={-.5f,1,-1.4f};
+    } else if (c.duo) {
+        cam.cy=190; cam.focal=780;
+        from={-2.6f,2.45f,7.2f}; to={-.45f,1,-1.4f};
+    }
     cam.look(from, to);
 }
 } // namespace
@@ -1162,6 +1257,7 @@ void reset() { mem = Memory{}; }
 
 void draw(const Cues &input) {
     Cues c = input;
+    tour = c.outfits;
 #ifndef __SWITCH__
     if (const char *force = std::getenv("SWITCH_HERO_STAGE")) { // power | danger | failed | hot
         const std::string f = force;
@@ -1226,7 +1322,7 @@ void draw(const Cues &input) {
         const float t = .5f + .5f * std::sin(float(c.beat) * Pi / 16);
         key = mix(vl->keyA, vl->keyB, t), fill = mix(vl->fillA, vl->fillB, t);
     }
-    placeCamera(s);
+    placeCamera(s, c);
     const float pulse = .85f + .15f * std::pow(1 - s.ph, 2.0f) * s.energy;
     lit.keyDir = norm({-.45f, .8f, .55f});
     lit.fillDir = norm({.6f, .25f, .7f});
