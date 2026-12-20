@@ -18,4 +18,8 @@ release/*.zip
 # Console keys (snp-site contest_consoles)
 .secrets/
 online/
-.secrets/
+# Unzipped copies of past releases; the zips are on GitHub Releases.
+release/switch-hero */
+career.cfg
+library.cache
+band.cfg

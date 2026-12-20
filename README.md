@@ -1,23 +1,115 @@
-# Switch Hero 0.3
+# Switch Hero 0.4
 
 A five-fret rhythm game for Nintendo Switch homebrew, written in C++17 and SDL2.
 It plays Clone Hero-style song folders, downloads charts from
 [Chorus Encore](https://www.enchor.us/) in-game, works with Joy-Cons, a Pro
 Controller or a Wii guitar, and seats up to four players in split screen. It
-speaks English and Brazilian Portuguese. It is an independent implementation, not a port of
+speaks English, Brazilian Portuguese and Spanish. It is an independent implementation, not a port of
 Clone Hero's proprietary source.
 
-![Gameplay](docs/gameplay.jpg)
+![The stage behind the highway](docs/stage.jpg)
 
-| Title menu | Song list |
+| Star power at the stadium | The garage |
 |---|---|
-| ![Title menu](docs/title.jpg) | ![Song list](docs/song-list.jpg) |
-| **Difficulty select** | **Results** |
-| ![Difficulty select](docs/difficulty.jpg) | ![Results](docs/results.jpg) |
-| **Customize** | **Practice** |
-| ![Customize](docs/customize.jpg) | ![Practice](docs/practice.jpg) |
-| **Multiplayer lobby** | **Four players** |
-| ![Multiplayer lobby](docs/lobby.jpg) | ![Four players](docs/multiplayer.jpg) |
+| ![Star power](docs/stage-power.jpg) | ![The garage](docs/venue-garage.jpg) |
+| **New career** | **The road** |
+| ![New career](docs/career-new.jpg) | ![Career](docs/career.jpg) |
+| **The shop** | **A rival duel** |
+| ![Shop](docs/shop.jpg) | ![Duel](docs/duel.jpg) |
+| **Duel won** | **Band career: the Inferno** |
+| ![Duel won](docs/duel-won.jpg) | ![The Inferno](docs/band-career.jpg) |
+| **Lived, the final boss** | **Lived beaten** |
+| ![Lived](docs/lived.jpg) | ![Lived beaten](docs/lived-beaten.jpg) |
+| **Out: a bandmate's star power saves you** | **Band result: everyone's average** |
+| ![Out](docs/band-out.jpg) | ![Band result](docs/band-result.jpg) |
+| **Battle menu** | **Player vs player** |
+| ![Battle](docs/battle.jpg) | ![Battle attack](docs/battle-attack.jpg) |
+| **Harder careers go further** | **Capitã Maré, the harbour boss** |
+| ![Expert career](docs/career-expert.jpg) | ![Capitã Maré](docs/boss-captain.jpg) |
+| **Grizzlo, the glacier boss** | **Zorg Nebula, the orbital boss** |
+| ![Grizzlo](docs/boss-grizzlo.jpg) | ![Zorg Nebula](docs/boss-zorg.jpg) |
+
+## Stage, career, band career and battles
+
+The 3D stage, the career, rival duels, the band career and battles come from
+[RBonaldi's fork](https://github.com/RBonaldi/switch-hero), merged in 0.4
+with its history kept. Every character, venue and rival is original to this game; none of them
+is, or is meant to suggest, a real musician or another game's cast.
+
+**The stage.** A low-poly 3D scene generated every frame: an original band
+(Nina on vocals, Caio on guitar, Luna on bass and Bento on drums), truss lights,
+an LED wall and a crowd. It plays along with you: everyone moves to the beat and
+harder as the multiplier climbs, the guitarist strums on your hits and follows the
+frets you hold, flinches on a miss, and star power turns the lights blue, raises
+the guitar and sends sparks up. The room goes red when the crowd turns on you.
+The camera cuts between shots every eight bars, mostly from above the crowd.
+Customize > Stage turns it off for the plain wall.
+
+**Career.** From a garage to a stadium in eight venues, with setlists built from
+your own library, easiest charts first: four songs and an encore each. Clear three
+songs to unlock the encore; play the encore to unlock the next venue. Each venue
+dresses the stage its own way (brick and bare bulbs, a sunset sky, side screens),
+and the crowd grows with it. New stars earn cash for a shop of guitar finishes,
+jackets and fire columns, previewed live on stage. Career stars come from the
+same records as Quickplay, so nothing you have already played is lost.
+
+**How the setlists are dealt.** Songs are weighed by the guitar chart they will
+be played on at the career's difficulty (notes per second, the densest run and
+how many chords), not by the charter's rating, and the places are spread from the
+lightest chart to the heaviest, each venue closing on its heaviest. Reading
+every chart takes long on a big library, so a library of more than 220 songs has
+only 165 charts read: the songs are ordered by the guitar difficulty in their
+`song.ini` (`diff_guitar`), songs marked as having no guitar part (`-1`) are left
+out unread, and three songs for each place of the longest career are taken evenly
+along that order (the same ones at every difficulty); the venues are then dealt
+from those by their real weights. Smaller libraries, and libraries where most
+songs have no `diff_guitar`, have every chart read. What was read is kept in
+`weights.cache` beside the song-list cache (`sd:/switch/switch-hero/`), so a later
+career, at any difficulty, only reads charts that are new or changed (another
+size or modification time, or files added to or removed from the folder). The
+loading notice counts the charts as they are read. Deleting the file is safe: the
+charts are read again.
+
+**Rival duels.** After the encore of the club, the festival and the stadium, a
+rival waits: Dona Rubi (a blues queen with a resonator), Viktor Kade (a shredder
+with a double-neck) and MK-77 (a robot). It is one on one: the band clears the
+stage. Star phrases arm attacks instead of star power, and both sides throw them:
+lefty flip, overdrive, blackout and a broken string you mash to mend. Run the
+rival's meter dry, or finish the song ahead, to win a prize and the next venue.
+The winner celebrates on stage; the loser hangs their head.
+
+**Harder careers go further.** Each step of difficulty adds one more venue past
+the stadium, with a boss of its own: Medium adds the Harbour Barge and
+Capitã Maré (a pirate captain with a tricorn and an anchor guitar), Hard adds the
+Glacier Festival and Grizzlo (a yeti with a flying V of ice), and Expert adds
+the Orbital Arena and Zorg Nebula (a three-eyed alien with a flying-saucer
+guitar), then the Inferno, where Lived is the final boss of an Expert career
+too. Each boss is a little sharper than the last. Careers saved before this
+are dealt again on Medium and up, keeping the band, cash, shop and rivals beaten.
+
+**Band career (2 to 4 players).** The same road, played by a band on one docked
+console: each player picks a part (guitar, bass, rhythm, keys) and difficulty in
+the lobby. The band shares one meter, the average of everyone's. A player whose
+own meter runs dry drops out and their board goes dark until a bandmate deploys
+star power; the band is booed off when its average runs dry. The band earns the
+average of everyone's stars, rounded down, so nobody gets carried. The club,
+festival and stadium rivals face the whole band (everyone throws attacks; the
+rival hits one board at a time), and after the stadium comes a ninth venue, the
+Inferno, home of the final boss: **Lived**, a cartoon eighties album-cover devil
+whose name is the word spelled backwards. He plays *Shout at the Devil* when
+your library has it (the Neversoft chart on Chorus Encore covers all four
+difficulties plus bass and drums), and otherwise the heaviest chart you have.
+The band career is saved apart from the solo one, in `band.cfg`.
+
+**Battle menu.** Rematch any rival a career has reached, alone or as a band
+(Lived is band-only), or play player vs player on any song: star phrases arm
+attacks, star power throws one at the leader, an empty meter knocks you out,
+and the last one standing wins. Battles pay nothing and unlock nothing.
+
+**Status of these additions:** built and played on the desktop build, with
+automated tests for the career, duel and band rules (`tests/career_tests.cpp`,
+`tests/duel_tests.cpp`, `tests/multiplayer_tests.cpp`), and cross-compiled for the Switch. Frame pacing of the
+3D stage on a console still needs checking with the timing overlay.
 
 What changed in this release is in [CHANGELOG.md](CHANGELOG.md).
 
@@ -32,7 +124,9 @@ desktop tests as a Switch performance benchmark.
 ## Install on a Switch
 
 The ready-to-copy build is in [`release/`](release/). Copy `release/switch-hero`
-into the `switch` folder at the root of the SD card:
+into the `switch` folder at the root of the SD card. The zip on the GitHub
+release is laid out from the SD card root, so its `switch` folder goes straight
+onto the card:
 
 ```text
 sd:/switch/switch-hero/
@@ -72,7 +166,8 @@ delete the old folder so the Homebrew Menu only lists Switch Hero.
 - **Offset calibration.** Tap along to set the audio and visual offsets (see
   [Calibration](#calibration)).
 - **In-game chart downloads** from Chorus Encore (see
-  [Downloading charts](#downloading-charts)).
+  [Downloading charts](#downloading-charts)), and an **FTP mode** for copying
+  songs from a computer (see [Copying songs over FTP](#copying-songs-over-ftp)).
 - **Cut-jewel gems and classic fire.** Gems are rendered in 3D ahead of time
   and ship in `assets/gems.bin`. A ray marcher lights each sprite pixel of a
   cut jewel in a gunmetal bezel: eight crown facets rise to a flat table, and
@@ -130,14 +225,17 @@ In the lobby every seat is driven by its own controller, all at once:
 | Action | Button |
 | --- | --- |
 | Join / leave | A / B |
-| Pick a row (part, difficulty, highway, note colours) | Up / Down or strum |
+| Pick a row (part, difficulty, highway, note colours, hand) | Up / Down or strum |
 | Change it | Left / Right |
 | Start | Plus |
 
 Each player picks their own instrument, difficulty, highway and note colours,
 and gets the hit window their difficulty earns, so an expert and a beginner can
 share a song. Difficulty stepping skips tiers the chart does not carry. The
-highway and colours are kept for the next song.
+**hand** row (Default / Lefty) mirrors only that player's board, so one lefty
+player no longer flips everyone's; player one starts from the Lefty flip
+option and the others start on Default. The highway, colours and hand are kept
+for the next song.
 
 The screen splits side by side for two players and into quadrants for three or
 four; with three, the fourth quadrant is left empty. Each board keeps its own
@@ -186,6 +284,17 @@ several face buttons under one thumb.
 
 Holding Minus for two seconds returns to the song list from any screen.
 
+**Rebinding.** Options → Controls rebinds the five frets, **star power** and
+the **open-note** button (which also strums in strum mode). Press A on a row,
+then the button. Face buttons (A, B, X and Y), the shoulders, the triggers,
+d-pad left/right and the stick clicks can all go anywhere, so a layout like
+d-pad left, d-pad right, Y, X, A works. Minus is offered only for star power,
+and during a song it then fires star power instead of pausing (Plus still
+pauses). D-pad up/down stay the strum bar. A button that already had a job
+swaps with the one it replaces, so no button ever does two things. The pad and
+the Wii guitar keep separate layouts; the page edits the one the controller
+mode uses.
+
 B backs out of every menu. It's ignored wherever B is being pressed as a
 button rather than to leave: during a song and the resume count-in (it's the
 orange fret), while calibration is taking taps, while rebinding a fret, in the
@@ -222,9 +331,10 @@ panel:
 - **Audio / video sync:** calibrate audio, audio offset, calibrate video,
   visual offset, a timing overlay that shows average and worst frame times
   over each second (plus audio clock drift during a song), and film grain.
-- **Controls:** fret buttons, controller test, reset all options (press A
-  twice to confirm).
-- **Customize:** highway and note colours, with a live preview.
+- **Controls:** fret, star power and open-note buttons, controller test,
+  reset all options (press A twice to confirm).
+- **Customize:** highway and note colours, with a live preview, the
+  background video and lyrics.
 - **Language:** English or Português.
 
 On the results screen, **Y** switches to a section-by-section view.
@@ -298,7 +408,25 @@ rules, not a promise of exact Clone Hero score parity.
 
 ### Customization
 
-Options -> Customize picks the **highway** and the **note colors**.
+Options -> Customize picks the **highway** and the **note colors**, and turns
+the **background video** and **lyrics** on or off.
+
+- **Lyrics (on by default):** for songs that chart them (`lyric` events in a
+  `.chart`, or the PART VOCALS track of a `notes.mid`), the line being sung
+  shows over the far end of the highway and lights up a syllable at a time.
+  Between phrases the next one shows dimmed just before it starts. Single
+  player only.
+
+- **Background video (off by default):** when a song folder has a
+  `video.webm`, it plays full screen behind the highway, dimmed so the notes
+  stay readable, in single player and behind every board in multiplayer. It
+  follows the song clock, so pausing, restarting and practice loops keep it in
+  step, and `song.ini`'s `video_start_time` (milliseconds) shifts it as in Clone
+  Hero. VP8, VP9 and AV1 are decoded in software on a core of their own; a
+  video the console can't keep up with drops frames, then turns off the loop
+  filter for a softer but cheaper picture, and never holds up the notes. 720p
+  is the safe size; 1080p may stutter. Before the video starts and after it
+  ends, the usual room shows.
 
 - **Highways (13):** Grip tape, Rosewood, Synthwave, Pastel dream, Hellfire,
   Diamond plate, Carbon fiber, Thunderstorm, Toxic waste, Zebra,
@@ -313,14 +441,20 @@ can be seen moving before a song. Highways and colors mix freely.
 
 ### Wii guitar over Bluetooth
 
-Select **WII GUITAR** in Options → Gameplay → Controller mode. This uses fixed five-fret
-bindings, strum judgement, guitar menu shortcuts, Minus for star power and the
-whammy bar.
+Select **WII GUITAR** in Options → Gameplay → Controller mode. This uses the
+guitar's own five-fret layout, strum judgement, guitar menu shortcuts, Minus
+for star power and the whammy bar. If the frets come out swapped (a different
+MissionControl build sends them on other buttons), rebind them in Options →
+Controls: in guitar mode that page edits the guitar's layout, and the menu
+shortcuts (green confirm, red back) follow it.
 Bluetooth needs the supplied **MissionControl guitar-extension patch** from
 [`integrations/missioncontrol/`](integrations/missioncontrol/README.md).
 Installing the game alone, or using stock MissionControl, isn't enough.
 
-Guitar mode only takes over player one while a controller is connected there.
+In multiplayer, any seat can hold a Wii guitar: guitar mode gives every seat
+the guitar fret layout and strum bar, green joins the lobby and red leaves it.
+In single player, guitar mode only takes over player one while a controller is
+connected there.
 Plus and Minus always respond from the normal controller, so guitar mode can't
 lock you out of the game. **Options → Controls → Controller test** shows live input for
 diagnosing a guitar. Tilt, whammy effects and touch-strip inputs aren't
@@ -365,6 +499,11 @@ charts. Only charts with a lead guitar part are listed.
 - **A** queues the selected chart for download (or takes it off the queue)
   into the songs folder, as `Artist - Name (Charter)`. Charts download one after
   another.
+- **ZR** (orange on a Wii guitar, V on a keyboard) previews the selected chart
+  before you download it: the chart is fetched into a hidden folder and plays
+  from its preview point. Press it again, or move on, to stop. Downloading a
+  chart you just previewed moves that copy into the library instead of
+  fetching it again.
 - **X** cancels everything: the download running and the queue.
 - **B** (or Minus) goes back. A running queue keeps downloading behind the
   menus, and its songs join the song list as they finish. If the queue is done,
@@ -379,12 +518,36 @@ and any parts the game can't play.
 
 Charts arrive as `.sng` packages. The game unpacks them in a staging folder and
 moves them into place only when complete, so a failed or cancelled download
-never leaves half a song behind. Background videos are skipped, because the
-game doesn't play them. The package's metadata becomes `song.ini`.
+never leaves half a song behind. Background videos are skipped to keep
+downloads small (copy a `video.webm` into the song folder yourself to see
+one). The package's metadata becomes `song.ini`.
 
 The Switch needs an internet connection. Networking only starts the first time
-you open the download screen. HTTPS uses the console's own SSL service.
-Requests identify the game as `switch-hero/0.3`.
+you open the download screen. HTTPS uses the console's own SSL service, with
+the Let's Encrypt and Google Trust Services roots added on top, as older
+firmware lacks the newer ones Chorus Encore uses. "Secure connection refused"
+almost always means the console's date and time are wrong.
+Requests identify the game as `switch-hero/0.4.0`.
+
+### Copying songs over FTP
+
+Press **+** on the download screen to start FTP mode. The screen shows an
+address such as `ftp://192.168.1.23:5000`; connect to it from any FTP client
+(FileZilla, WinSCP, a file manager or `curl`) on the same network. Press
+**+** or **B** to stop.
+
+- **Log in anonymously:** user `anonymous`, any password. There is no other
+  account yet.
+- **Only the songs folder is shared.** The client sees
+  `sd:/switch/switch-hero/songs` as `/`, and nothing outside it can be named,
+  listed, read or written: `..` stops at that root.
+- Copy each song as its own folder (`Artist - Song/notes.chart`, `song.ogg`,
+  and so on). Uploads, downloads, new folders, renames and deletes all work;
+  a folder must be empty before it can be removed, which clients handle for you.
+- **Passive mode only**, the default in every current client. Up to four
+  clients at once, on port 5000.
+- The console stays awake while FTP mode is on. New songs join the list when
+  you stop it.
 
 ### Deleting songs
 
@@ -407,10 +570,19 @@ songs/
     song.ogg             (or song.opus / song.mp3 / guitar.ogg, etc.)
     guitar.ogg           (optional separate stem)
     drums_1.ogg          (optional separate stem)
+    video.webm           (optional background video)
 ```
 
-Subfolders are scanned recursively, up to 16 levels deep. Standard file names
-are recognized case-insensitively. When both `notes.mid` and `notes.chart`
+Subfolders are scanned recursively, up to 16 levels deep; hidden folders
+(names starting with a dot) are skipped, and a folder that can't be read is
+skipped without hiding the songs after it. Standard file names
+are recognized case-insensitively.
+
+**Songs missing after copying from a computer?** The Switch reads a folder
+with the FAT *archive bit* set as a single file, so the song inside vanishes.
+The song list shows such folders as **unsupported song** with the fix: run
+Hekate's *Tools → Arch bit → Fix Archive Bit*, or copy the songs over FTP
+instead. When both `notes.mid` and `notes.chart`
 exist, **MIDI takes precedence**. Other chart file names must be renamed to
 `notes.chart`.
 
@@ -442,6 +614,7 @@ checks its audio.
 | FLAC | Desktop only; convert to OGG before Switch use |
 | `.sng` packages | Unpacked by the in-game downloader; copied `.sng` files aren't opened directly |
 | ZIP, RAR archives | Not opened; extract to a song folder first |
+| `video.webm` background video | VP8/VP9/AV1, optional (Options -> Customize); `video_start_time` honoured; other video file names aren't played |
 | Accented titles | Shown without accents (the fonts are ASCII); other scripts show as `?` |
 | Video/background art, lyrics, solos/BRE special scoring | Not implemented; gameplay still reads regular notes |
 | Six-fret guitars, drums, vocals, pro instruments | Not playable in this version |
@@ -535,6 +708,8 @@ project owner.
 ```bash
 sudo apt update
 sudo apt install build-essential cmake libsdl2-dev libsndfile1-dev libcurl4-openssl-dev python3 ffmpeg
+# Optional, for background videos; without them the option shows as unavailable.
+sudo apt install pkg-config libavformat-dev libavcodec-dev libswscale-dev
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel 4
 ctest --test-dir build --output-on-failure
@@ -559,7 +734,7 @@ Install the official devkitPro toolchain following
 <https://devkitpro.org/wiki/Getting_Started>. With `dkp-pacman` configured:
 
 ```bash
-sudo dkp-pacman -S --needed switch-dev switch-sdl2 switch-libvorbis switch-opusfile switch-mpg123 switch-curl
+sudo dkp-pacman -S --needed switch-dev switch-sdl2 switch-libvorbis switch-opusfile switch-mpg123 switch-curl switch-ffmpeg
 bash tools/build-switch.sh
 ```
 
@@ -597,6 +772,11 @@ First hardware check:
 - **enchor**: search requests and responses, folder names, and `.sng`
   unpacking, including path traversal, truncated and bogus packages.
 - **guitar**: Wii guitar input routing.
+- **video**: background video timing: where the picture belongs against the
+  song clock, when the decoder must seek, and which queued frame to show.
+- **ftp**: FTP mode over real loopback sockets: login, uploads, listings,
+  downloads, renames and deletes, and every way out of the songs folder
+  (`..`, `/..`, backslashes, symlinks) refused.
 
 A real SDL virtual-controller test plays the demo through the normal input path:
 
@@ -604,6 +784,9 @@ A real SDL virtual-controller test plays the demo through the normal input path:
 SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
   ./build/switch-hero --songs ./songs --smoke --screenshot preview.bmp
 ```
+
+`--smoke-video` does the same with the background video on, so a song folder
+with a `video.webm` exercises the decoder and the drawing behind the highway.
 
 It fails if fewer than two notes are hit or playback is interrupted. It uses
 default bindings and doesn't save its settings. The dummy audio driver proves
@@ -616,8 +799,10 @@ the software works together, not physical sound or output latency.
 - `include/clock.hpp`: the song clock.
 - `include/calibration.hpp`: tap-along offset calibration.
 - `src/audio.cpp`: streaming decoders, mixing, sound effects and the calibration click track.
+- `src/video.cpp`, `include/video.hpp`: background video decoding on its own thread, kept on the song clock.
 - `src/enchor.cpp`: Chorus Encore requests and responses, and `.sng` unpacking.
 - `src/downloader.cpp`: the background download thread (curl; libnx sockets on Switch).
+- `src/ftp.cpp`, `include/ftp.hpp`: FTP mode's server, confined to the songs folder.
 - `src/main.cpp`: screens, highway layout, menus, controller mapping, Switch libnx input.
 - `src/look.cpp`: fonts, procedural textures, gems, fret buttons, fire, UI pieces.
 - `include/guitar_input.hpp`, `integrations/missioncontrol/`: Wii guitar support.

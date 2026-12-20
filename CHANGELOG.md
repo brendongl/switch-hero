@@ -1,4 +1,198 @@
 # Changelog
+## Unreleased
+
+### Performance
+- Building a career's setlists no longer reads every chart in the library.
+  Songs are ordered by the guitar difficulty in their song.ini, songs marked as
+  having no guitar part are skipped unread, and on a library of more than 220
+  songs only 165 charts spread over that order are read; the venues are dealt
+  from those by how hard their charts really are. Smaller libraries, and those
+  mostly without song.ini ratings, still read every chart.
+- What a chart weighs, at every difficulty, is kept in `weights.cache` beside
+  the song list, so a later career (at any difficulty) reads only charts that
+  are new or changed.
+- The "building the setlists" notice counts the charts read so far.
+
+## 0.4.1
+
+Smoother song starts, a lighter stage and a cleaner main menu. It passes the
+desktop smoke test and the Switch cross-build; none of it has been timed on a
+console yet.
+
+### Performance
+- Starting a song no longer freezes the screen: the chart and the audio stems
+  open on a loader thread, with a loading notice if it takes a moment. This
+  covers career gigs, battles, quickplay, practice, multiplayer and restarts.
+- Starting a new career (or rebuilding an old one's setlists) reads every
+  chart in the library; that now happens behind a notice instead of a frozen
+  screen.
+- The 3D stage costs about a quarter less CPU a frame: flat triangles are lit
+  once, and the depth sort no longer moves whole triangles around.
+- The background check of the card waits for the song to end before swapping
+  the list in, so it never writes the cache to the card mid-song.
+
+### Layout
+- The main menu has a smaller logo, its entries in three spaced groups, and
+  the description of the entry under the cursor on the right.
+- The in-song HUD is regrouped: a smaller score panel on the left and the
+  multiplier, star power and rock meter together on the right, all in one
+  band beside the near half of the board, so the stage above stays clear.
+  The song label is smaller and the controls reminder fades after the first
+  bars.
+- Songs that ship their own video.webm carry a VIDEO tag in the song list.
+- The shop shows ten items at a time and scrolls, instead of running off its
+  plate into the button hints.
+- The signature is gone from the main menu.
+
+## 0.4
+
+The 0.4 release brings in the career, the 3D stage, rival duels, the band
+career, battles and bosses from RBonaldi's fork (RBonaldi/switch-hero), fixes
+the open issues and adds what landed since 0.3.1: songs missing from the
+list, swapped guitar frets, rebindable star power and open notes, the SSL
+error on downloads, lyrics, previews before downloading, FTP song uploads,
+background video and Wii guitars in multiplayer. It passes the
+desktop tests and the Switch cross-build. The items marked *(hardware)* still
+need a run on a console.
+
+### Stage *(from RBonaldi's fork)*
+- A low-poly 3D stage behind the highway with an original band that plays
+  along: moves to the beat, flinches on misses, lights up in star power.
+  Options > Customize > Stage turns it off. A song's background video, when
+  turned on, plays in the stage's place.
+
+### Career *(from RBonaldi's fork)*
+- From a garage to a stadium, with setlists built from your own library as a
+  difficulty ladder (lightest charts first). Clear three songs for the
+  encore; the encore opens the next venue. Stars earn cash for a shop of
+  guitars, jackets and fire columns.
+- Each step of difficulty adds a venue past the stadium with its own boss:
+  Capitã Maré (Medium), Grizzlo (Hard), Zorg Nebula (Expert), and then the
+  Inferno, where Lived is the final boss.
+
+### Duels and battles
+- Rival duels: star phrases arm attacks (lefty flip, overdrive, blackout,
+  broken string) and the rival throws them back. Attacks fire on the star
+  power button, whatever it is bound to.
+- Battle menu: rematch any rival a career has reached, alone or as a band,
+  or player vs player on any song.
+
+### Band career *(hardware)*
+- Two to four players on one docked console share one band meter; a player
+  who runs dry is out until a bandmate's star power saves them, and the band
+  earns the average of everyone's stars.
+
+### Saves
+- Career saves move to `career.cfg` version 3 (older careers are dealt again,
+  keeping band, cash, shop and rivals beaten); the band career is saved in
+  `band.cfg`. Progress in `scores.cfg` is untouched.
+
+### Song list *(hardware)*
+- One folder the console couldn't read stopped the whole scan, so every song
+  after it went missing (#8, #12, #15). Folders are now listed one at a time,
+  and a bad one is skipped on its own.
+- A folder the console reports as a file (its FAT archive bit is set, common
+  after copying from a computer) is listed as an unsupported song, and
+  selecting it explains the fix: Hekate's *Fix Archive Bit*, or copying over FTP.
+- Hidden folders (names starting with a dot) are no longer scanned.
+
+### Controls
+- Options → Controls rebinds **star power** and the **open-note** button as well
+  as the frets (#23). A, X and d-pad left/right can now be frets, so layouts
+  such as d-pad left, d-pad right, Y, X, A work (#24). Minus can be bound to
+  star power. A button that already had a job swaps with the one it replaces.
+- Wii guitar frets can be rebound too, for guitars whose buttons arrive
+  swapped (#9). The pad and the guitar keep separate layouts, and the guitar's
+  menu shortcuts and lobby join/leave follow its layout.
+- The in-song hint names the star power button actually bound.
+
+### Downloads *(hardware)*
+- **Preview before downloading** (#21): ZR (orange on a guitar) fetches the
+  highlighted chart into a hidden folder and plays it from its preview point.
+  Downloading it afterwards moves that copy into the library rather than
+  fetching it again.
+- Let's Encrypt (ISRG Root X1, X2, YE, YR) and Google Trust Services (GTS R1,
+  R4) roots are added to the console's own for each connection: Chorus
+  Encore's API now chains to ISRG Root X2, which older firmware doesn't carry
+  (#13). Certificate failures now say to check the console's date and time
+  instead of showing curl's message.
+
+### Lyrics
+- Songs with lyrics (`.chart` lyric events or the MIDI PART VOCALS track) show
+  the sung line over the highway, lit a syllable at a time (#14). Options →
+  Customize → Lyrics turns it off.
+
+### FTP mode *(hardware)*
+- **+** on the download screen starts an FTP server and shows its address
+  (`ftp://<console IP>:5000`), so songs can be copied from a computer without
+  taking the SD card out. **+** or **B** stops it.
+- Anonymous login (any user and password) for now. Only the songs folder is
+  shared: clients see it as `/` and `..` stops there, so nothing outside it can
+  be reached. On desktop builds, symlinks leading out are refused too.
+- Passive mode, up to four clients, uploads, downloads, listings, new folders,
+  renames and deletes. The console is kept awake while it runs, and songs
+  added or removed join the list when it stops.
+- Tested with Python's ftplib and curl against the server, and through the
+  game on desktop; not yet run on a console.
+
+### Background video *(hardware)*
+- **Options -> Customize -> Background video** (off by default) plays a song
+  folder's `video.webm` full screen behind the highway, dimmed so the notes stay
+  readable, in single player and behind every board in multiplayer.
+- The video follows the song clock rather than running on its own, so pause,
+  restart, practice loops and the visual offset all keep it in step; a jump the
+  decoder can't reach by playing forward becomes a seek. `song.ini`'s
+  `video_start_time` shifts it as in Clone Hero.
+- VP8, VP9 and AV1 decode in software (FFmpeg, from devkitPro's portlibs) on
+  one thread on a spare core, below the input and audio threads. Late frames
+  are dropped and, if it keeps falling behind, the loop filter is switched off;
+  the notes are never held up. 720p should be comfortable; 1080p is the thing
+  to check on a console. The NRO grows from about 15 MB to 28 MB.
+- A desktop build without FFmpeg's development files still builds, with the
+  option shown as unavailable. `--smoke-video` runs the smoke test with video on.
+
+### Wii guitars in multiplayer *(hardware)*
+- The strum bar now strums in multiplayer. Seats only took A as a strum, and
+  MissionControl sends the strum bar as d-pad up/down, so no guitar could hit
+  a strummed note.
+- In guitar mode every seat uses the fixed guitar frets, so two to four guitars
+  can play at once, not just player one's.
+- In the lobby a guitar joins with green and leaves with red; the orange fret
+  (B) no longer drops the seat.
+- Multiplayer reads each seat's whammy, and player one's presses keep their
+  timestamp instead of being judged at frame time.
+
+## 0.3.1
+
+A small release on top of 0.3: a Spanish translation and classic Guitar Hero
+fret handling for gamepads. It passes the desktop tests and the Switch
+cross-build. The items marked *(hardware)* still need a run on a console.
+
+### Spanish
+- Spanish joins English and Brazilian Portuguese in the language picker
+  (first launch and Options), shown as **Español**. Every string the game
+  translates has a Spanish line, hit ratings included. Contributed by
+  CHSDev360.
+- The "you can change it later in options" line on the language screen moved
+  down so it clears a third menu row.
+
+### Classic gamepad frets *(hardware)*
+- Single notes accept lower frets held under the target, like anchoring on a
+  guitar controller. Pressing the note's own fret hits it as before.
+- With the target fret held, pressing any lower fret re-strikes the same
+  single note, so fast repeated notes can be played by alternating lower
+  frets.
+- HOPO and tap notes can be completed by any fret change that leaves the
+  target as the highest held fret, so releasing a higher fret works as a
+  pull-off. HOPOs still need an active combo; taps do not.
+- Higher frets never count, and chords keep the exact-shape rule. A lower-fret
+  re-strike consumes that press, so one press still hits one note.
+  Contributed by aloumamae.
+
+### Other
+- The title screen and the download user agent show the full version
+  (`v0.3.1`, `switch-hero/0.3.1`) rather than major.minor only.
+
 ## 0.3
 
 The 0.3 release adds split-screen multiplayer, practice mode, solos, a

@@ -52,22 +52,22 @@ int main() {
             std::vector<const Track *> tracks(4, &chart);
             MultiSession m(song, tracks, 1);
             for (auto &p : m.players) p.gamepadMode = false;
-            const auto greenOnly = playActions(true, 1ull << 1);
+            const auto greenOnly = playActions(Controls{}, 1ull << 1);
             check(!greenOnly.strum && !greenOnly.open, "green is a fret, not a strum");
-            check(!playActions(true, 1ull << 3).power, "yellow must not activate star power");
-            check(playActions(true, 1ull << 4).power, "guitar Minus activates star power");
+            check(!playActions(Controls{}, 1ull << 3).power, "yellow must not activate star power");
+            check(playActions(Controls{}, 1ull << 4).power, "guitar Minus activates star power");
             for (auto &p : m.players) {
                 p.update(-.2, 1, greenOnly.strum, greenOnly.open);
                 check(p.hits == 0, "holding green before the strum scores nothing");
                 for (int n = 0; n < 4; ++n) {
-                    const auto action = playActions(true, 1ull << (n % 2 ? 12 : 11));
+                    const auto action = playActions(Controls{}, 1ull << (n % 2 ? 12 : 11));
                     p.update(n * .1, n < 2 ? wiiGuitarFrets(1ull << 1) : 0,
                              action.strum, action.open);
                 }
                 check(p.hits == 4, "each guitar hits repeated frets and open notes with up/down strums");
             }
-            check(playActions(false, 1ull << 1).open, "normal pad keeps A open-note input");
-            check(playActions(false, 1ull << 3).power, "normal pad keeps X star power");
+            check(playActions(Controls{{9,32,10,33,0},3,1}, 1ull << 1).open, "normal pad keeps A open-note input");
+            check(playActions(Controls{{9,32,10,33,0},3,1}, 1ull << 3).power, "normal pad keeps X star power");
         }
         {
             // Four players, same track. Only player two plays; nobody else moves.
@@ -148,6 +148,45 @@ int main() {
             auto s = m.standings();
             check(s.size() == 2 && s[1].player == 1 && s[1].score == 0, "a silent player still places");
             near(s[1].accuracy, 0, "and scores zero accuracy");
+        }
+        {
+            // Band rules: an empty meter drops a player out, and a bandmate's
+            // star power brings them back in.
+            std::vector<const Track *> tracks(3, &song.tracks[0]);
+            MultiSession m(song, tracks, 1);
+            m.band = true;
+            m[0].meter = .8, m[1].meter = .8, m[2].meter = 0;
+            m.outRules(1, true);
+            check(m.isOut(2) && m.standing() == 2 && !m.bandFailed, "an empty meter drops one player out");
+            m[2].meter = .4;
+            m.outRules(1.1, true);
+            check(m.isOut(2) && m[2].meter == 0, "a player who is out stays empty");
+            m[0].power = .5, m[0].activate();
+            m.outRules(1.2, true);
+            check(!m.isOut(2) && m[2].meter == MultiSession::reviveMeter && m.savedAt == 1.2,
+                  "a bandmate's star power saves them");
+            // The band meter is everyone's average: one strong player cannot carry the rest.
+            m[0].meter = .25, m[1].meter = 0, m[2].meter = 0;
+            m.outRules(2, true);
+            check(m.bandFailed, "the band fails when its average meter runs dry");
+            MultiSession all(song, tracks, 1);
+            all.band = true;
+            for (size_t p = 0; p < 3; ++p)
+                all[p].meter = 0;
+            all.outRules(1, true);
+            check(all.bandFailed && all.standing() == 0, "the band fails when everyone is out");
+            near(all.bandMeter(), 0, "an empty band meter");
+        }
+        {
+            // A battle knocks players out for good and never fails a band.
+            std::vector<const Track *> tracks(2, &song.tracks[0]);
+            MultiSession m(song, tracks, 1);
+            m[1].meter = 0;
+            m[0].power = .5, m[0].activate();
+            m.outRules(1, false);
+            check(m.isOut(1) && m.standing() == 1 && !m.bandFailed, "a battle knocks out an empty meter");
+            m.outRules(2, false);
+            check(m.isOut(1), "and star power does not bring them back");
         }
         std::cout << checks << " multiplayer checks passed\n";
         return 0;
