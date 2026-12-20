@@ -177,6 +177,10 @@ std::vector<Collection> collections(const fs::path &manifest, const std::vector<
             !std::getline(row, label) || group.empty() || label.empty() || label.find('\t') != std::string::npos)
             continue;
         auto found = index.find(folder);
+        if (group == "Game") {
+            group = label == "Band Hero" ? "Band Hero" : "Guitar Hero";
+            label = "From " + label;
+        }
         if (found != index.end()) add(group, label, found->second);
     }
     for (size_t i = 0; i < songs.size(); ++i)

@@ -335,6 +335,13 @@ int main(int argc, char **argv) {
                 c = fret::collections(manifest, example, titles);
                 check(c.size() == 3 && c[1].indices.size() == example.size()-1 &&
                       c[2].indices.size() == example.size(), "game tags auto-match artists and keep new downloads");
+                std::ofstream(manifest) << example.front().folder.filename().string() << "\tGame\tGuitar Hero III\n"
+                                        << example.front().folder.filename().string() << "\tChart source\tOfficial\n";
+                c = fret::collections(manifest, example, titles);
+                check(c.size() == 4 && c[1].label == "From Guitar Hero III" && c[1].indices.size() == example.size()-1 &&
+                      c[2].group == "Chart source" && c[2].indices == std::vector<size_t>{0},
+                      "shared chart credit independent of title matching without duplicate game tags");
+                fs::remove(manifest);
                 fs::remove(titles);
             }
             check(first.size() == 8 && first[0].signature != 0, "library scan finds every song");

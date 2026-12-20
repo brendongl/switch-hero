@@ -26,7 +26,20 @@ song = '[Song]\n{\n  Name = "First Light"\n  Artist = "Switch Hero demo"\n  Reso
 track = '[ExpertSingle]\n{\n' + ''.join(f'  {t} = N {l} {n}\n' for t,l,n in notes)
 track += ''.join(f'  {t} = S 2 768\n' for t in [768,2304,3840,6912,8448]) + '}\n'
 easy = '[EasySingle]\n{\n' + ''.join(f'  {t} = N {l % 3} {n}\n' for t,l,n in notes if t % 384 == 0) + '}\n'
-(folder / 'notes.chart').write_text(song + sync + track + easy)
+# The melody repeats in eight-beat phrases. Medium adds the ascending
+# pickup and blue. Hard adds orange, offbeats and the turnaround chords.
+def level(name, beats, frets):
+    line = f'[{name}Single]\n{{\n'
+    for beat in range(4, 64):
+        i = beat % 8
+        if i in beats:
+            line += f'  {beat * resolution} = N {frets[i]} {resolution if i == 4 else 0}\n'
+            if name == 'Hard' and i == 0 and beat >= 40:
+                line += f'  {beat * resolution} = N 2 0\n'
+    return line + '}\n'
+medium = level('Medium', {0,1,2,4,6}, [0,1,2,3,3,3,2,1])
+hard = level('Hard', {0,1,2,3,4,5,6}, [0,1,2,3,4,3,2,1])
+(folder / 'notes.chart').write_text(song + sync + track + hard + medium + easy)
 (folder / 'song.ini').write_text('[song]\nname = First Light\nartist = Switch Hero demo\ncharter = Original generated exercise\ndelay = 0\n')
 rate = 24000
 duration = seconds(64*192) + 2

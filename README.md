@@ -1,4 +1,4 @@
-# Sip N Guitar 0.5.0
+# Sip N Guitar 0.5.1
 
 Sip N Play’s café fork of [Switch Hero](https://github.com/R-drg/switch-hero).
 Keep the original folder and NRO filename so the existing launcher, scores and
@@ -7,18 +7,25 @@ Wii guitar controls, per-player lefty settings, categories and opt-in online sco
 Quickplay is selected by default. Under **Options → Customize → Band outfits**,
 choose Rock Club, Space Crew or Royal Tour. Each keeps the same animated performers.
 
-In the song list, press **blue** (X on a pad, C on a keyboard) for Categories.
-Strum up or down, green selects and red backs out. Choose All songs to clear
-the filter. The delete command is at the end of Categories and asks first.
-Orange changes sort order. Plus opens downloads. Songs can appear in multiple
-collections without duplicating the chart or splitting its local scores.
+Quickplay shows eight album sleeves at a time. Strum to move. Left and right
+jump between groups. Press **Blue** (X on a pad, C on a keyboard) for categories.
+Green selects and red backs out. Orange changes sort order. Plus opens downloads.
+To browse a title, choose **Guitar Hero → From Guitar Hero III**. Reopen Blue
+and select **Chart source → Official** or **Unofficial** to narrow that list.
+All charts clears the source. All songs clears both filters. Returning from
+difficulty selection keeps both filters. The delete command asks first.
 
-Place optional UTF-8 `categories.tsv` in the songs folder. Use one line per
-membership with three tab-separated fields, folder name, category, collection.
-For example, a track can belong to Guitar Hero → From Guitar Hero III and to
-Sip N Play → Toad. Game labels describe song selections. Note charts may vary.
-New downloads appear under Sip N Play → Other downloads. Matching titles and
-artists also appear automatically in their [game collections](docs/song-sources.md).
+The shared SD library includes UTF-8 `categories.tsv`. Supply a row per
+membership using tab-separated fields of folder name, category and label.
+`Game` and `Guitar Hero World Tour` register game membership. `Chart source`
+and `Official` mark a verified catalog entry. Unmarked tracks default to
+Unofficial. Song and artist matches also populate [game categories](docs/song-sources.md).
+A game category alone never gives a song an Official badge. Inventory labels
+such as console names stay out of the menu. Keep the artwork beside each chart.
+
+The shared pilot includes Easy, Medium, Hard and Expert on Guitar. Other
+instrument rows reflect the available notes. Downloading a song does not
+approve it for the shared list or create missing charts.
 
 Online scores use the exact chart file, instrument and difficulty. A ranked
 Quickplay or Versus result offers a QR to link that seat. Sign out before

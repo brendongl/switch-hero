@@ -308,7 +308,7 @@ struct Service::Impl {
         const std::string body = json{{"sessionId", s.session},
                                       {"runId", runId},
                                       {"chartHash", run.chartHash},
-                                      {"instrument", lower(run.instrument)},
+                                      {"instrument", run.instrument == "Co-op" ? "guitarcoop" : lower(run.instrument)},
                                       {"difficulty", run.difficulty},
                                       {"score", run.score},
                                       {"stars", run.stars},

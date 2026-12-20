@@ -1844,30 +1844,60 @@ int main(int argc, char **argv) {
 #else
         const fs::path discIndex = "assets/game-titles.tsv";
 #endif
+        // Source and game are independent. A community chart may still match
+        // a song on an official disc. Never expose console inventory as a filter.
+        std::string sourceFilter;
+        std::map<fs::path, bool> official;
+        std::map<fs::path, std::string> categoryHint;
         auto refreshShelves = [&]() {
             shelves = collections(root / "categories.tsv", allSongs, discIndex);
-            entries = allSongs;
-            for (const auto &c : shelves)
-                if (c.group == filterGroup && c.label == filterLabel) {
-                    entries.clear();
-                    for (auto i : c.indices) entries.push_back(allSongs[i]);
-                    return;
+            official.clear();
+            categoryHint.clear();
+            for (const auto &c : shelves) {
+                for (auto i : c.indices) {
+                    const auto &path = allSongs[i].folder;
+                    if (c.group == "Chart source" && c.label == "Official")
+                        official[path] = true;
+                    if (c.group == "Guitar Hero" || c.group == "Band Hero" || c.group == "More")
+                        categoryHint.emplace(path, c.label);
                 }
-            filterGroup.clear();
-            filterLabel.clear();
+            }
+            const Collection *chosen = nullptr;
+            for (const auto &c : shelves)
+                if (c.group == filterGroup && c.label == filterLabel) chosen = &c;
+            if (!chosen) filterGroup.clear(), filterLabel.clear();
+            entries.clear();
+            const auto &indices = chosen ? chosen->indices : shelves.front().indices;
+            for (auto i : indices) {
+                const auto &entry = allSongs[i];
+                if (sourceFilter.empty() || (official.count(entry.folder) != 0) == (sourceFilter == "Official"))
+                    entries.push_back(entry);
+            }
         };
         refreshShelves();
         auto choices = [&]() {
             std::vector<std::pair<std::string, int>> rows;
-            for (size_t i = 0; i < shelves.size(); ++i) {
-                const auto &c = shelves[i];
-                if (group == c.group)
-                    rows.emplace_back(c.label, int(i));
-                else if (group.empty() && std::none_of(rows.begin(), rows.end(),
-                              [&](const auto &p) { return p.first == c.group; }))
-                    rows.emplace_back(c.group, -1);
+            if (group.empty()) {
+                rows.emplace_back("All songs", 0);
+                for (const char *name : {"Guitar Hero", "Chart source", "Band Hero", "More"}) {
+                    if (std::string(name) == "Chart source" || std::any_of(shelves.begin(), shelves.end(),
+                            [&](const Collection &c) { return c.group == name; }))
+                        rows.emplace_back(name, -1);
+                }
+                // Keep custom categories but hide intake, device and source folders.
+                for (const auto &c : shelves) {
+                    if (c.group.empty() || c.group == "Sip N Play" || c.group == "Community" ||
+                        c.group == "Switch Hero" || c.group == "Game") continue;
+                    if (std::none_of(rows.begin(), rows.end(), [&](const auto &r){ return r.first == c.group; }))
+                        rows.emplace_back(c.group, -1);
+                }
+                if (!entries.empty()) rows.emplace_back("Delete selected song...", -2);
+            } else if (group == "Chart source") {
+                rows = {{"All charts", -3}, {"Official", -4}, {"Unofficial", -5}};
+            } else {
+                for (size_t i = 1; i < shelves.size(); ++i)
+                    if (group == shelves[i].group) rows.emplace_back(shelves[i].label, int(i));
             }
-            if (group.empty() && !entries.empty()) rows.emplace_back("Delete selected song...", -2);
             return rows;
         };
         std::string jumpLabel;
@@ -2253,6 +2283,35 @@ int main(int argc, char **argv) {
                 retired.push_back(t);
             t = nullptr;
         };
+        // One background decoder, at most three pages of GPU textures.
+        // No synchronous reads on strum, and no SDL calls on the worker.
+        std::map<fs::path, SDL_Texture *> thumbnails;
+        std::vector<fs::path> coverOrder;
+        std::future<look::Image> coverRead;
+        fs::path pendingCover;
+        auto pumpCovers = [&](size_t first, size_t last) {
+            if (coverRead.valid()) {
+                if (coverRead.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+                look::Image img;
+                try { img = coverRead.get(); } catch (const std::exception &) {}
+                if (coverOrder.size() >= 24) {
+                    retire(thumbnails[coverOrder.front()]);
+                    thumbnails.erase(coverOrder.front());
+                    coverOrder.erase(coverOrder.begin());
+                }
+                thumbnails[pendingCover] = look::uploadArtwork(img);
+                coverOrder.push_back(pendingCover);
+            }
+            for (size_t i = first; i < last; ++i) {
+                if (thumbnails.count(entries[i].folder)) continue;
+                pendingCover = entries[i].folder;
+                coverRead = std::async(std::launch::async, [path = pendingCover] {
+                    runInBackground();
+                    return look::decodeArtwork(path);
+                });
+                break;
+            }
+        };
         // Song preview on the song list: which song is playing, since when, and
         // when the cursor last moved (a preview waits for it to settle).
         std::string previewFolder;
@@ -2298,10 +2357,15 @@ int main(int argc, char **argv) {
             loadPending = !entries.empty();
         };
         // Loads the selected song right now, for the places that need it at once.
-        auto applyShelf = [&](size_t which) {
+        auto applyShelf = [&](int which) {
             const auto keep = selected < entries.size() ? entries[selected].folder : fs::path();
-            filterGroup = shelves[which].group;
-            filterLabel = which ? shelves[which].label : "";
+            if (which < 0) {
+                sourceFilter = which == -4 ? "Official" : which == -5 ? "Unofficial" : "";
+            } else {
+                if (!which) sourceFilter.clear();
+                filterGroup = shelves[size_t(which)].group;
+                filterLabel = which ? shelves[size_t(which)].label : "";
+            }
             refreshShelves();
             selected = 0;
             sortEntries();
@@ -3465,7 +3529,7 @@ int main(int argc, char **argv) {
                         else {
                             browsing = false;
                             if (row.second == -2) confirmDelete = true, deleteRow = 0;
-                            else applyShelf(size_t(row.second));
+                            else applyShelf(row.second);
                         }
                         cursor = 0;
                     }
@@ -3480,7 +3544,7 @@ int main(int argc, char **argv) {
                 } else if (back) {
                     audio.playSfx(Sfx::Back);
                     message.clear();
-                    if (!filterLabel.empty()) applyShelf(0);
+                    if (!filterLabel.empty() || !sourceFilter.empty()) applyShelf(0);
                     // Leaving the list drops out of multiplayer too, so coming
                     // back in through Quickplay is single player again.
                     multiplayer = false;
@@ -3749,6 +3813,7 @@ int main(int argc, char **argv) {
                                 scanLibrary(allSongs);
                                 filterLabel.clear();
                                 filterGroup.clear();
+                                sourceFilter.clear();
                                 refreshShelves();
                                 chartHashes.clear();
                                 sortEntries();
@@ -5426,145 +5491,103 @@ int main(int argc, char **argv) {
                     text(60, 640, message, marker(22, messageInk(), -1));
                 hints({{glyphAccept, tr("FIGHT")}, {"^v", tr("CHOOSE")}, {"<>", tr("SOLO / BAND")}, {glyphBack, tr("BACK")}});
             } else if (screen == Screen::Library) {
-                wall(ui, ink::crt);
-                text(58, 24, tr(practiceMode ? "PRACTICE" : battleRun && multiplayer ? "BATTLE" : "QUICKPLAY"), stencil(74, ink::chrome, {116, 122, 138, 255}));
-                auto collectionText = marker(26, {198, 200, 212, 255}, -3);
-                collectionText.maxWidth = 380;
-                text(72, 110, filterLabel.empty() ? tr("pick a track off the mixtape") : filterLabel, collectionText);
-                text(470, 118, "\\m/", marker(34, {150, 152, 166, 255}, -14));
-                if (!entries.empty()) {
-                    // Current order, on a strip of tape like a label on the case.
-                    tape(690, 66, 230, 46, -2.5f);
-                    auto by = marker(22, ink::marker, -2.5f);
-                    by.align = Align::Center;
-                    text(690, 50, tr("by {}", tr(sortNames[settings.sortMode])), by);
-                }
-                star(1246, 186, 16, 12, {255, 198, 44, 255}, {18, 18, 22, 255});
-                star(28, 322, 13, -8, {226, 32, 44, 255}, {18, 18, 22, 255});
-                tape(1128, 74, 210, 54, 3.5f);
-                {
-                    auto s = marker(26, ink::marker, 3.5f);
-                    s.align = Align::Center;
-                    text(1128, 58, tr(entries.size() == 1 ? "{} SONG" : "{} SONGS", entries.size()), s);
-                }
+                // A page of eight album cards, with room for the selected chart's parts.
+                const SDL_Color orange{255, 142, 60, 255}, cream{255, 245, 227, 255};
+                const SDL_Color green{88, 224, 166, 255}, muted{191, 181, 201, 255};
+                rect(0, 0, W, H, {13, 10, 18, 255});
+                for (int i = 0; i < 5; ++i)
+                    rect(256*i, 0, 256, 5, lanes[i]);
+                auto lineText = [&](float x, float y, const std::string &value, int size, float max, SDL_Color color) {
+                    auto style = body(size, color);
+                    style.size = std::max(0.74f * size, fitSize(value, style, max - 1));
+                    style.maxWidth = max;
+                    text(x, y, value, style);
+                };
+                text(32, 16, "SIP N", stencil(39, cream, {208, 193, 183, 255}));
+                text(151, 16, "GUITAR", stencil(39, orange, {240, 90, 40, 255}));
+                lineText(36, 68, tr(practiceMode ? "PRACTICE" : battleRun && multiplayer ? "BATTLE" : "QUICKPLAY"),
+                         17, 270, muted);
+                auto pill = [&](float x, float w, const std::string &title, const std::string &value, bool active) {
+                    rect(x, 21, w, 66, active ? SDL_Color{64, 40, 34, 255} : SDL_Color{38, 30, 47, 255});
+                    lineText(x + 14, 27, title, 14, w - 28, active ? orange : muted);
+                    lineText(x + 14, 48, value, 22, w - 28, cream);
+                };
+                pill(336, 352, "CATEGORY", filterLabel.empty() ? "All categories" : filterLabel, !filterLabel.empty());
+                pill(700, 200, "CHART SOURCE", sourceFilter.empty() ? "All charts" : sourceFilter, !sourceFilter.empty());
+                pill(912, 152, "SORT", tr(sortNames[settings.sortMode]), false);
+                pill(1076, 172, "SONGS", std::to_string(entries.empty() ? 0 : selected + 1) + " / " + std::to_string(entries.size()), false);
                 if (entries.empty()) {
-                    plate(230, 250, 820, 230);
-                    text(640, 285, tr("NO SONGS FOUND"), [] { auto s = stencil(52); s.align = Align::Center; return s; }());
-                    auto line1 = body(20, ink::dim);
-                    line1.align = Align::Center;
-                    text(640, 360, tr("Copy extracted Clone Hero song folders into"), line1);
-                    auto path = marker(24, ink::acid, -1);
-                    path.align = Align::Center;
-                    text(640, 395, root.string(), path);
-                    text(640, 440, tr("Each folder needs notes.chart or notes.mid plus audio"), line1);
-                    auto line2 = body(20, ink::white);
-                    line2.align = Align::Center;
-                    text(640, 468, tr("or press + to download charts"), line2);
+                    lineText(104, 272, allSongs.empty() ? "No songs found" : "No matching songs", 44, 1020, cream);
+                    lineText(104, 345, allSongs.empty() ? "Press + to open downloads" :
+                             "Press blue, then choose All songs to clear both filters.", 26, 1050, muted);
                 } else {
-                    const int rows = 6;
-                    int first = std::clamp(int(selected) - rows / 2, 0, std::max(0, int(entries.size()) - rows));
-                    for (int row = 0; row < rows && first + row < int(entries.size()); ++row) {
-                        const int index = first + row;
-                        const bool on = size_t(index) == selected;
-                        const float cy = 228 + row * 72, cx = 380 + (on ? 22 : 0);
-                        const float angle = (hash01(uint32_t(index) * 61) - .5f) * 3;
-                        if (on)
-                            glow(cx, cy, 760, 130, alpha(ink::acid, .22f));
-                        tape(cx, cy, 620, 66, angle, on ? 1.0f : .66f);
-                        const int best = scores.bestStars(entries[index].folder.filename().string());
-                        if (best >= 0)
-                            for (int i = 0; i < 5; ++i)
-                                star(cx + 190 + i * 20, cy - 16, 8, angle,
-                                     i < best ? SDL_Color{255, 196, 40, 255} : SDL_Color{96, 96, 104, 255},
-                                     {18, 18, 22, 255});
-                        auto name = marker(30, ink::marker, angle);
-                        name.maxWidth = best >= 0 ? 460 : 520;
-                        text(cx - 286, cy - 36, plainTitle(entries[index].name), name);
-                        auto sub = body(17, {58, 58, 64, 255});
-                        sub.angle = angle, sub.maxWidth = 520;
-                        text(cx - 284, cy + 4, entries[index].error.empty() ? entries[index].artist : tr("UNSUPPORTED SONG"), sub);
-                        if (entries[index].video) {
-                            // The song ships its own video: a small play-button tag.
-                            rect(cx + 222, cy + 6, 70, 20, {18, 18, 22, 235});
-                            quad({cx + 230, cy + 10}, {cx + 240, cy + 16}, {cx + 230, cy + 22}, {cx + 230, cy + 16}, ink::acid);
-                            text(cx + 245, cy + 8, tr("VIDEO"), body(13, ink::white));
+                    const size_t first = selected / 8 * 8;
+                    const size_t last = std::min(entries.size(), first + 8);
+                    pumpCovers(first, last);
+                    for (size_t i = first; i < last; ++i) {
+                        const auto &e = entries[i];
+                        const float x = 32 + (i % 4) * 218, y = 112 + ((i-first)/4)*269;
+                        const bool on = i == selected, isOfficial = official.count(e.folder);
+                        if (on) rect(x-4, y-4, 212, 262, orange);
+                        rect(x, y, 204, 254, on ? SDL_Color{61, 40, 48, 255} : SDL_Color{33, 26, 42, 255});
+                        const auto it=thumbnails.find(e.folder);
+                        SDL_Texture *cover = it == thumbnails.end() ? nullptr : it->second;
+                        if (on && albumArt && song && song->folder == e.folder) cover = albumArt;
+                        rect(x+10, y+9, 184, 170, {23, 19, 30, 255});
+                        if (cover) sprite(cover, x+102, y+94, 170, 170);
+                        else {
+                            look::disc(x+102, y+94, 59, 59, {57, 46, 67, 255}, {16, 12, 22, 255}, 32);
+                            look::disc(x+102, y+94, 17, 17, orange, orange, 20);
                         }
-                        if (on) {
-                            text(cx - 340, cy - 34, ">", marker(48, ink::acid, angle));
-                            const float wobble = 1 + .04f * std::sin(float(ui) * 4);
-                            thickLine(cx - 286, cy + 33, cx - 286 + 300 * wobble, cy + 36, 3, alpha(ink::acid, .85f));
-                        }
+                        lineText(x+10, y+182, plainTitle(e.name), 21, 184, cream);
+                        lineText(x+10, y+208, e.error.empty() ? e.artist : tr("UNSUPPORTED SONG"), 16, 184, muted);
+                        lineText(x+10, y+230, isOfficial ? "Official" : "Unofficial", 15, 120, isOfficial ? green : orange);
+                        const int best=scores.bestStars(e.folder.filename().string());
+                        if (best >= 0) lineText(x+146, y+230, std::to_string(best)+"/5", 15, 46, cream);
                     }
-                    if (first > 0)
-                        text(380, 176, "^", marker(28, ink::faint));
-                    if (first + rows < int(entries.size()))
-                        text(380, 632, "v", marker(28, ink::faint));
-                    {
-                        auto pos = marker(22, ink::faint, -2);
-                        pos.align = Align::Right;
-                        text(692, 636, std::to_string(selected + 1) + " / " + std::to_string(entries.size()), pos);
-                    }
-                    // Cover art tucked behind the disc, like a sleeve in the case.
-                    photo(albumArt, 878, 286, 236, -9 + hash01(uint32_t(selected) * 977) * 7);
-                    burnedCd(1010, 262, 150, ui);
-                    {
-                        // The disc is labelled from the list, so it never waits on the chart.
-                        auto disc = marker(28, ink::marker, -8);
-                        disc.align = Align::Center, disc.maxWidth = 210;
-                        text(985, 158, plainTitle(entries[selected].name), disc);
-                        auto sub = marker(20, {70, 60, 80, 255}, -8);
-                        sub.align = Align::Center, sub.maxWidth = 200;
-                        text(985, 196, entries[selected].artist, sub);
-                    }
-                    if (!song && loadInFlight()) {
-                        plate(812, 520, 350, 108);
-                        const int dots = int(std::fmod(ui * 3, 4.0));
-                        text(838, 560, tr("reading chart") + std::string(size_t(dots), '.'), body(18, ink::dim));
-                    }
+                    const auto &e = entries[selected];
+                    rect(912, 112, 336, 523, {33, 26, 42, 255});
+                    lineText(930, 130, "NOW SELECTED", 15, 284, orange);
+                    const auto fullName = plainTitle(e.name);
+                    const float titleSize = fitSize(fullName, body(30), 298);
+                    if (titleSize < 19 && fullName.find(' ') != std::string::npos) {
+                        auto middle = fullName.size() / 2;
+                        auto a = fullName.rfind(' ', middle), b = fullName.find(' ', middle);
+                        auto split = a == std::string::npos || (b != std::string::npos && b - middle < middle - a) ? b : a;
+                        lineText(930, 150, fullName.substr(0, split), 21, 300, cream);
+                        lineText(930, 173, fullName.substr(split + 1), 21, 300, cream);
+                    } else lineText(930, 157, fullName, std::max(19, int(titleSize)), 300, cream);
+                    lineText(930, 201, e.artist, 21, 300, muted);
+                    auto tag = categoryHint.find(e.folder);
+                    lineText(930, 234, filterLabel.empty() ? (tag == categoryHint.end() ? "Other songs" : tag->second) : filterLabel, 18, 300, muted);
+                    rect(930, 276, 298, 1, {76, 62, 89, 255});
+                    if (!song && loadInFlight()) lineText(930, 330, tr("reading chart"), 19, 284, muted);
                     if (song) {
-                        // What the chart offers: each part with its difficulties,
-                        // lit when charted, as the setup screen will ask for them.
-                        const auto songPartList = songParts(*song);
-                        const int shownParts = std::min(3, int(songPartList.size()));
-                        const float plateH = 100 + shownParts * 38;
-                        plate(812, 628 - plateH, 350, plateH);
-                        float py = 628 - plateH + 24;
+                        auto parts = songParts(*song);
+                        lineText(930, 293, "DIFFICULTIES", 15, 260, muted);
                         const char *const *letters = difficultyLetters();
-                        for (int i = 0; i < shownParts; ++i, py += 38) {
-                            const auto &part = songPartList[size_t(i)];
-                            text(838, py, tr(part), stencil(22));
-                            for (int d = 0; d < 4; ++d) {
-                                const bool has = findTrack(*song, part, d) >= 0;
-                                const float lx = 1010 + d * 34;
-                                look::disc(lx + 12, py + 13, 14, 14, has ? SDL_Color{255, 196, 40, 255} : SDL_Color{40, 40, 48, 255},
-                                     has ? SDL_Color{160, 96, 10, 255} : SDL_Color{26, 26, 32, 255}, 20);
-                                auto l = body(15, has ? ink::marker : ink::faint);
-                                l.align = Align::Center;
-                                text(lx + 12, py + 4, letters[d], l);
+                        float py=329;
+                        for (size_t i=0; i < std::min<size_t>(4,parts.size()); ++i,py+=43) {
+                            lineText(930, py, tr(parts[i]), 20, 116, cream);
+                            for (int d=0; d<4; ++d) {
+                                bool has=findTrack(*song,parts[i],d)>=0;
+                                const float lx=1059+d*43;
+                                rect(lx,py-4,34,34,has ? orange : SDL_Color{54,45,65,255});
+                                auto letter=body(19,has ? ink::marker : ink::dim);
+                                letter.align=Align::Center;
+                                text(lx+17,py+1,letters[d],letter);
                             }
                         }
-                        if (int(songPartList.size()) > shownParts)
-                            text(838, py - 6, tr("+ {} more", songPartList.size() - size_t(shownParts)),
-                                 body(15, ink::dim));
-                        text(838, py + 2, timeText(song->duration) + "   " +
-                                              tr(song->audio.size() == 1 ? "{} STEM" : "{} STEMS", song->audio.size()),
-                             body(17, ink::dim));
-                        if (!song->warnings.empty()) {
-                            auto w = body(14, ink::blood);
-                            w.align = Align::Right;
-                            text(1140, py + 4, tr("chart warnings"), w);
-                        }
-                        // The best on the part and difficulty the setup screen will open on.
-                        std::string part = songPartList.front();
-                        for (const auto &p : songPartList)
-                            if (partIndex(p) == settings.part)
-                                part = p;
-                        const int diff = nearestDifficulty(*song, part, settings.difficulty);
-                        if (const auto *best = scores.find(song->folder.filename().string(), part, diff))
-                            bestLine(838, py + 32, *best, ink::white, 16);
-                        else
-                            text(838, py + 32, tr("not played on {} {}", tr(part), tr(difficultyName(diff))),
-                                 body(16, ink::faint));
+                        if (parts.size()>4) lineText(930, py, tr("+ {} more", parts.size()-4), 15, 220, muted);
+                        rect(930, 530, 298, 1, {76, 62, 89, 255});
+                        lineText(930, 546, timeText(song->duration), 20, 110, muted);
+                        if (e.video) lineText(1133, 546, tr("VIDEO"), 17, 92, orange);
+                        std::string part = parts.empty() ? "Guitar" : parts[0];
+                        for (const auto &p : parts) if (partIndex(p)==settings.part) part=p;
+                        const int diff = nearestDifficulty(*song,part,settings.difficulty);
+                        if (const auto *best=scores.find(song->folder.filename().string(),part,diff))
+                            bestLine(932,587,*best,cream,15);
+                        else lineText(930, 587, tr("not played on {} {}", tr(part), tr(difficultyName(diff))), 16, 300, muted);
                     }
                 }
                 if (!message.empty())
@@ -5608,7 +5631,9 @@ int main(int argc, char **argv) {
                 if (browsing) {
                     rect(0, 0, W, H, {6, 6, 14, 247});
                     text(110, 36, group.empty() ? "CATEGORIES" : group, stencil(58, ink::chrome, ink::dim));
-                    if (group == "Guitar Hero" || group == "Band Hero")
+                    if (group == "Chart source")
+                        text(112, 100, "Filter chart credits within the selected category", body(18, ink::dim));
+                    else if (group == "Guitar Hero" || group == "Band Hero")
                         text(112, 100, "Songs by game   /   Charts may differ from the originals", body(18, ink::dim));
                     const auto rows = choices();
                     const int first = std::clamp(int(cursor) - 4, 0, std::max(0, int(rows.size()) - 9));
@@ -5621,7 +5646,16 @@ int main(int argc, char **argv) {
                         label.maxWidth = 890;
                         text(122, y, row.first, label);
                         label.align = Align::Right;
-                        text(1150, y, row.second < 0 ? ">" : std::to_string(shelves[row.second].indices.size()), label);
+                        std::string detail = ">";
+                        if (row.second >= 0) {
+                            size_t count = 0;
+                            for (auto idx : shelves[size_t(row.second)].indices)
+                                if (row.second == 0 || sourceFilter.empty() || (official.count(allSongs[idx].folder) != 0) == (sourceFilter == "Official")) ++count;
+                            detail = std::to_string(count);
+                        } else if (row.second <= -3) {
+                            detail = ((row.second == -3 && sourceFilter.empty()) || row.first == sourceFilter) ? "ON" : "";
+                        } else if (row.first == "Chart source" && !sourceFilter.empty()) detail = sourceFilter;
+                        text(1150, y, detail, label);
                     }
                     hints({{glyphAccept, tr("SELECT")}, {glyphBack, tr("BACK")}});
                 }
@@ -7141,7 +7175,9 @@ int main(int argc, char **argv) {
                 rect(0, 0, W, H, {0, 0, 0, Uint8(210 * fade)});
             // Grade the finished frame before anything reads it back, so a
             // screenshot shows what the player actually sees.
-            grade(ui);
+            // The CRT vignette obscures sleeves and labels at the edges of the grid.
+            if (screen == Screen::Library) look::flush();
+            else grade(ui);
             if (screen == Screen::Notice) {
                 // Drawn after the grade so the vignette doesn't swallow the mascots in the corners.
                 static SDL_Texture *noticeArt[std::size(notice::sprites)];
@@ -7388,6 +7424,8 @@ int main(int argc, char **argv) {
         if (virtualPad)
             SDL_JoystickClose(virtualPad);
         controller.close();
+        if (coverRead.valid()) coverRead.wait();
+        for (auto &cover : thumbnails) if (cover.second) SDL_DestroyTexture(cover.second);
         SDL_DestroyTexture(albumArt);
         if (previewTarget)
             SDL_DestroyTexture(previewTarget);
