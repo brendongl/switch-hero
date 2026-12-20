@@ -50,6 +50,21 @@ A run whose `finishedAt` is before the session's logout (+60 s grace) is still a
 Implausible runs (notesHit > notesTotal, accuracy not ≈ notesHit/notesTotal, score above a per-note ceiling) are stored
 `flagged` and kept off the boards.
 
+## Launch and manual refresh
+
+A signed GET to `/api/switch-hero/console/sync` returns version 1, serverTime,
+charts (active SHA-256 IDs), records (chartHash, instrument, difficulty, score),
+overall (top ten) and season. An active season supplies name, 24 chart hashes
+and its top ten in board. The season field is null otherwise. Player summaries
+contain public displayName, rank, total placement points and songsPlayed.
+
+The worker retries the consented queue first. Network failures, unsigned error
+pages, authorization issues and rate limits retain submissions for retry. The
+game keeps the last valid snapshot in online/standings.json for offline display.
+Green on Scores / Sync requests a fresh snapshot and coalesces overlapping requests.
+The regular one-minute queue retry and background ranked-list refresh remain.
+Category filters and music files are independent of this endpoint.
+
 ## Never
 - The console only creates a session when the player is shown a QR, and only posts a score for a linked session.
   Unscanned runs never reach the server.

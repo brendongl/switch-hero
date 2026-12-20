@@ -1,4 +1,4 @@
-# Sip N Guitar 0.5.2
+# Sip N Guitar 0.6.0
 
 Sip N Play’s café fork of [Switch Hero](https://github.com/R-drg/switch-hero).
 Keep the original folder and NRO filename so the existing launcher, scores and
@@ -32,6 +32,21 @@ difficulty names under `sng_generated` in song.ini. The changed note file
 receives a separate online board. Original Expert notes stay unchanged. Other
 instrument rows reflect the available notes. Downloading a song does not
 approve it for the shared list or create missing charts.
+
+**Scores / Sync** on the main menu shows the top ten café players overall
+and in the current 24-song season. Green refreshes both lists. The same
+background sync runs once on launch. It retries queued, linked results
+before fetching standings and the best score per chart, instrument and
+difficulty. Quickplay marks active season songs and shows the café best
+for your selected instrument and level. Local personal records stay separate.
+If offline, the last downloaded standings are labelled as saved.
+
+The website awards each player one placement per song, based on their highest
+approved positive score across all instruments and difficulties. First earns
+1,000 points, second 500, third 333 and fourth 250. Later places follow the
+same calculation, 1,000 divided by place and rounded, with a minimum of one.
+Equal scores share a place. Only runs played during the season count toward
+its 24 songs. Players can open their name on the site to see each award.
 
 Online scores use the exact chart file, instrument and difficulty. A ranked
 Quickplay or Versus result offers a QR to link that seat. Sign out before

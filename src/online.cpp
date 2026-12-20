@@ -16,6 +16,7 @@
 #include <deque>
 #include <fstream>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <random>
 #include <set>
@@ -61,6 +62,18 @@ std::string lower(std::string s) {
         c = char(std::tolower(static_cast<unsigned char>(c)));
     return s;
 }
+std::string recordKey(const std::string &hash, const std::string &part, int level) {
+    return hash + "/" + (part == "Co-op" ? "guitarcoop" : lower(part)) + "/" + std::to_string(level);
+}
+// Preserve the run on transport, authentication, rate limit and server errors.
+// Only an acknowledged save or a definite application rejection is final.
+bool transient(const Http &res) {
+    if (res.status == 200)
+        return !res.body.contains("personalBest") || !res.body.contains("status");
+    if (res.status != 400 && res.status != 404 && res.status != 409 && res.status != 422)
+        return true;
+    return !res.body.contains("error");
+}
 // What the player reads when a save is refused.
 std::string reason(const std::string &error) {
     if (error == "unranked_song")
@@ -105,6 +118,9 @@ struct Service::Impl {
     mutable std::mutex mx; // guards slots and ranked
     std::array<SlotData, maxSlots> slots;
     std::set<std::string> rankedHashes;
+    SyncView syncView;
+    std::map<std::string, int> cafeRecords;
+    std::set<std::string> seasonHashes;
     bool rankedKnown = false; // list loaded from the server or the card copy
     std::atomic<bool> songsFailed{false};
 
@@ -333,7 +349,7 @@ struct Service::Impl {
         enqueue([this, runId, body] { complete(runId, request("POST", "/api/switch-hero/console/score", body)); });
     }
     void complete(const std::string &runId, const Http &res) {
-        const bool offline = res.status == 0 || res.status >= 500;
+        const bool offline = transient(res);
         if (!offline)
             std::remove(pendingPath(runId).c_str()); // accepted, or refused for good
         std::lock_guard<std::mutex> l(mx);
@@ -362,12 +378,13 @@ struct Service::Impl {
             }
         }
     }
-    void retryPending() {
+    std::pair<int, int> retryPending() {
         std::vector<fs::path> files;
         std::error_code ec;
         for (const auto &e : fs::directory_iterator(pendingDir, ec))
             if (e.path().extension() == ".json")
                 files.push_back(e.path());
+        int queued = int(files.size()), rejected = 0;
         for (const auto &f : files) {
             std::ifstream in(f, std::ios::binary);
             std::ostringstream ss;
@@ -375,10 +392,101 @@ struct Service::Impl {
             in.close();
             const auto res = request("POST", "/api/switch-hero/console/score", ss.str());
             complete(f.stem().string(), res);
-            if (res.status == 0 || res.status >= 500)
-                break; // still offline
+            if (transient(res))
+                break;
+            --queued;
+            if (res.status != 200)
+                ++rejected;
         }
+        return {queued, rejected};
+    }
+    // Decode into temporaries. Never publish a half-downloaded record list.
+    bool loadStandings(const json &data) {
+        try {
+            if (!data.is_object() || data.at("version") != 1 || !data.at("charts").is_array() ||
+                !data.at("records").is_array() || !data.at("serverTime").is_number_integer())
+                return false;
+            SyncView view;
+            view.savedAt = data.at("serverTime").get<int64_t>();
+            std::set<std::string> charts, featured;
+            std::map<std::string, int> bests;
+            for (const auto &key : data.at("charts")) {
+                auto hash = key.get<std::string>();
+                if (hash.size() != 64 || hash.find_first_not_of("0123456789abcdef") != std::string::npos ||
+                    !charts.insert(hash).second)
+                    return false;
+            }
+            for (const auto &run : data.at("records")) {
+                auto hash = run.at("chartHash").get<std::string>();
+                auto part = run.at("instrument").get<std::string>();
+                int level = run.at("difficulty").get<int>(), score = run.at("score").get<int>();
+                if (!charts.count(hash) || part.empty() || level < 0 || level > 3 || score < 1 ||
+                    !bests.emplace(recordKey(hash, part, level), score).second)
+                    return false;
+            }
+            auto players = [](const json &rows, std::vector<Leader> &out) {
+                if (!rows.is_array() || rows.size() > 10)
+                    return false;
+                for (const auto &row : rows) {
+                    Leader p{row.at("displayName").get<std::string>(), row.at("rank").get<int>(),
+                             row.at("total").get<int>(), row.at("songsPlayed").get<int>()};
+                    if (p.rank < 1 || p.points < 1 || p.songs < 1)
+                        return false;
+                    out.push_back(std::move(p));
+                }
+                return true;
+            };
+            if (!players(data.at("overall"), view.overall))
+                return false;
+            const auto &season = data.at("season");
+            if (!season.is_null()) {
+                view.season = season.at("name").get<std::string>();
+                if (view.season.empty() || !players(season.at("board"), view.seasonal) ||
+                    !season.at("charts").is_array())
+                    return false;
+                for (const auto &hash : season.at("charts"))
+                    if (!charts.count(hash.get<std::string>()) || !featured.insert(hash.get<std::string>()).second)
+                        return false;
+                if (featured.size() != 24)
+                    return false;
+            }
+            view.charts = int(charts.size());
+            view.records = int(bests.size());
+            std::lock_guard<std::mutex> l(mx);
+            view.busy = syncView.busy;
+            syncView = std::move(view);
+            cafeRecords = std::move(bests);
+            seasonHashes = std::move(featured);
+            rankedHashes = std::move(charts);
+            rankedKnown = true;
+            return true;
+        } catch (const json::exception &) {
+            return false;
+        }
+    }
+    void syncNow() {
+        const auto counts = retryPending();
+        const auto res = request("GET", "/api/switch-hero/console/sync", "");
+        const bool ok = res.status == 200 && loadStandings(res.body);
+        bool stored = false;
+        if (ok) {
+            const auto path = dir + "standings.json", tmp = path + ".tmp";
+            std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+            out << res.body.dump();
+            out.close();
+            stored = out.good() && std::rename(tmp.c_str(), path.c_str()) == 0;
+            if (!stored)
+                std::remove(tmp.c_str());
+        }
+        std::lock_guard<std::mutex> l(mx);
+        syncView.busy = false;
+        syncView.fresh = ok;
+        syncView.cacheError = ok && !stored;
+        syncView.queued = counts.first;
+        syncView.rejected = counts.second;
+        songsFailed = !ok;
         retryBusy = false;
+        songsBusy = false;
     }
     void fetchSongs() {
         const auto res = request("GET", "/api/switch-hero/console/songs", "");
@@ -448,11 +556,17 @@ void Service::init(const std::string &dirIn, const std::string &sharedConfig) {
             if (!line.empty())
                 m.rankedHashes.insert(line), m.rankedKnown = true;
     }
+    {
+        std::ifstream saved(m.dir + "standings.json");
+        if (saved)
+            m.loadStandings(json::parse(saved, nullptr, false));
+    }
     if (!netinit::acquire())
         return;
     curl_global_init(CURL_GLOBAL_DEFAULT); // reference counted; the downloader also calls it
     m.worker = std::thread([p = impl.get()] { p->run(); });
     m.enabled = true;
+    sync();
 }
 
 void Service::shutdown() {
@@ -484,6 +598,46 @@ bool Service::ranked(const std::string &hash) const {
     std::lock_guard<std::mutex> l(impl->mx);
     // Never heard from the server yet: offer it, and let the server decide.
     return !impl->rankedKnown || impl->rankedHashes.count(hash) > 0;
+}
+
+void Service::sync() {
+    if (!enabled())
+        return;
+    auto &m = *impl;
+    {
+        std::lock_guard<std::mutex> l(m.mx);
+        if (m.syncView.busy)
+            return;
+        m.syncView.busy = true;
+    }
+    m.lastSongs = monoSeconds();
+    m.nextRetry = m.lastSongs + 60;
+    m.nextSongs = m.lastSongs + 600;
+    m.retryBusy = true;
+    m.songsBusy = true;
+    m.enqueue([p = impl.get()] { p->syncNow(); });
+}
+
+SyncView Service::standings() const {
+    if (!enabled())
+        return {};
+    std::lock_guard<std::mutex> l(impl->mx);
+    return impl->syncView;
+}
+
+int Service::cafeBest(const std::string &hash, const std::string &part, int level) const {
+    if (!enabled())
+        return 0;
+    std::lock_guard<std::mutex> l(impl->mx);
+    auto found = impl->cafeRecords.find(recordKey(hash, part, level));
+    return found == impl->cafeRecords.end() ? 0 : found->second;
+}
+
+bool Service::seasonSong(const std::string &hash) const {
+    if (!enabled())
+        return false;
+    std::lock_guard<std::mutex> l(impl->mx);
+    return impl->seasonHashes.count(hash) != 0;
 }
 
 SlotView Service::view(int slot) const {
@@ -581,7 +735,13 @@ void Service::tick() {
     if (t >= m.nextRetry && !m.retryBusy) {
         m.nextRetry = t + 60;
         m.retryBusy = true;
-        m.enqueue([p = impl.get()] { p->retryPending(); });
+        m.enqueue([p = impl.get()] {
+            const auto counts = p->retryPending();
+            std::lock_guard<std::mutex> l(p->mx);
+            p->syncView.queued = counts.first;
+            p->syncView.rejected += counts.second;
+            p->retryBusy = false;
+        });
     }
     if (!m.songsBusy && (t >= m.nextSongs || (m.songsFailed && t >= m.lastSongs + 30))) {
         m.nextSongs = t + 600, m.lastSongs = t;

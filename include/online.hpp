@@ -29,6 +29,19 @@ struct Run {
 enum class Slot { Off, Requesting, WaitingScan, Linked, Failed };
 enum class Save { None, WaitingScan, Sending, Saved, Queued, Rejected };
 
+struct Leader {
+    std::string name;
+    int rank = 0, points = 0, songs = 0;
+};
+
+struct SyncView {
+    bool busy = false, fresh = false, cacheError = false;
+    int charts = 0, records = 0, queued = 0, rejected = 0;
+    int64_t savedAt = 0;
+    std::string season;
+    std::vector<Leader> overall, seasonal;
+};
+
 struct SlotView {
     Slot state = Slot::Off;
     std::string name;         // linked player's public name
@@ -61,6 +74,12 @@ class Service {
     // The server's ranked chart list, refreshed now and then.
     bool ranked(const std::string &chartHash) const;
 
+    // Launch and manual refresh share the same worker. Only signed-in
+    // pending runs are retried. Local bests are never attributed to a guest.
+    void sync();
+    SyncView standings() const;
+    int cafeBest(const std::string &hash, const std::string &part, int difficulty) const;
+    bool seasonSong(const std::string &hash) const;
     SlotView view(int slot) const;
     bool linked(int slot) const;
     // Results screen: a linked slot saves the run now; any other slot shows a

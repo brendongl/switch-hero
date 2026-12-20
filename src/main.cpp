@@ -1710,7 +1710,7 @@ int main(int argc, char **argv) {
             settings.backgroundVideo = true;
         Audio audio;
         audio.start(); // interface sounds work from the song list onward
-        enum class Screen { Notice, Language, Main, Library, Select, Playing, Paused, Countdown, Results, Settings, Calibrate, Download, Sections, Lobby, Career, Shop, Battle };
+        enum class Screen { Notice, Language, Main, Standings, Library, Select, Playing, Paused, Countdown, Results, Settings, Calibrate, Download, Sections, Lobby, Career, Shop, Battle };
         // The first start asks for a language before anything else.
         Screen screen = settings.language < 0 ? Screen::Language : Screen::Main;
         // Cafe build: guitars and controllers need a staff member, so a notice comes first.
@@ -3110,8 +3110,8 @@ int main(int argc, char **argv) {
                     screen = Screen::Main;
                 }
             } else if (screen == Screen::Main) {
-                // Career, band career, quickplay, practice, multiplayer, battle, download, options, quit.
-                constexpr int quitRow = 8;
+                // Career, band career, quickplay, practice, multiplayer, battle, download, options, scores, quit.
+                constexpr int quitRow = 9;
                 if (up || down) {
                     mainRow = (mainRow + quitRow + 1 + (down ? 1 : -1)) % (quitRow + 1);
                     audio.playSfx(Sfx::Move);
@@ -3178,8 +3178,20 @@ int main(int argc, char **argv) {
                         openDownloads();
                     else if (mainRow == 7)
                         openOptions();
-                    else
+                    else if (mainRow == 8) {
+                        message.clear();
+                        screen = Screen::Standings;
+                        audio.playSfx(Sfx::Select);
+                    } else
                         running = false;
+                }
+            } else if (screen == Screen::Standings) {
+                if (back) {
+                    screen = Screen::Main;
+                    audio.playSfx(Sfx::Back);
+                } else if (accept && net.enabled() && !net.standings().busy) {
+                    net.sync();
+                    audio.playSfx(Sfx::Select);
                 }
             } else if (screen == Screen::Career && careerSetup >= 0) {
                 // A new career: name the band, pick the difficulty, build the setlists.
@@ -4991,9 +5003,9 @@ int main(int argc, char **argv) {
                     s.align = Align::Center;
                     text(930, 526, tr(entries.size() == 1 ? "{} SONG" : "{} SONGS", entries.size()), s);
                 }
-                menu(252, 276, 40,
+                menu(252, 266, 37,
                      {tr("CAREER"), tr("BAND CAREER"), tr("QUICKPLAY"), tr("PRACTICE"), tr("MULTIPLAYER"), tr("BATTLE"),
-                      tr("DOWNLOAD SONGS"), tr("OPTIONS"), tr("QUIT")},
+                      tr("DOWNLOAD SONGS"), tr("OPTIONS"), "SCORES / SYNC", tr("QUIT")},
                      mainRow, ui, 400, 24, {}, {2, 6}, 14);
                 static const char *const blurbs[] = {"from the garage to the stadium",
                                                      "two to four players, one band, all the way to the Inferno",
@@ -5001,7 +5013,8 @@ int main(int argc, char **argv) {
                                                      "two to four players, split screen",
                                                      "rematch the rivals, or battle each other",
                                                      "grab charts from chorus encore",
-                                                     "controls, calibration and gameplay", "back to the homebrew menu"};
+                                                     "controls, calibration and gameplay", "player standings and score sync",
+                                                     "back to the homebrew menu"};
                 auto blurb = body(20, ink::dim);
                 blurb.align = Align::Center, blurb.maxWidth = 620;
                 // Say why the multiplayer entry will refuse before it is picked, not after.
@@ -5016,6 +5029,65 @@ int main(int argc, char **argv) {
                     version.align = Align::Right;
                     text(1236, 684, "v" SWITCH_HERO_VERSION, version);
                 }
+            } else if (screen == Screen::Standings) {
+                const auto view = net.standings();
+                const SDL_Color paper{255, 236, 214, 255}, muted{195, 180, 207, 255};
+                const SDL_Color orange{255, 139, 56, 255}, gold{255, 211, 75, 255};
+                rect(0, 0, 1280, 720, {15, 11, 22, 255});
+                auto label = [&](float x, float y, const std::string &value, int size, float width,
+                                 SDL_Color color, bool rightAlign = false) {
+                    auto style = body(size, color);
+                    style.size = std::max(.76f * size, fitSize(value, style, width - 1));
+                    style.maxWidth = width;
+                    if (rightAlign)
+                        style.align = Align::Right;
+                    text(x, y, value, style);
+                };
+                text(42, 18, "PLAYER STANDINGS", stencil(49, paper, {210, 190, 172, 255}));
+                label(1238, 35, "1st  1,000 pts     2nd  500     3rd  333     4th  250", 20, 605, muted, true);
+                auto panel = [&](float x, const std::string &title, const std::string &subtitle,
+                                 const std::vector<online::Leader> &players, bool season) {
+                    rect(x, 98, 590, 462, {36, 26, 45, 255});
+                    rect(x, 98, 590, 4, season ? gold : orange);
+                    label(x + 21, 113, title, 29, 247, season ? gold : orange);
+                    label(x + 570, 120, subtitle, 18, 290, muted, true);
+                    label(x + 22, 164, "#", 16, 38, muted);
+                    label(x + 77, 164, "PLAYER", 16, 275, muted);
+                    label(x + 413, 164, "SONGS", 16, 84, muted, true);
+                    label(x + 568, 164, "POINTS", 16, 127, muted, true);
+                    if (players.empty()) {
+                        const char *empty = !net.enabled() ? "Online scores unavailable" :
+                            !view.savedAt ? (view.busy ? "Syncing scores..." : "No scores downloaded") :
+                            season && view.season.empty() ? "No active season" : "No ranked scores yet";
+                        label(x + 32, 296, empty, 23, 512, muted);
+                    }
+                    for (size_t i = 0; i < players.size(); ++i) {
+                        const auto &player = players[i];
+                        const float y = 194 + i * 35;
+                        if (i % 2 == 0)
+                            rect(x + 12, y - 2, 566, 34, {45, 34, 55, 255});
+                        const auto ink = player.rank == 1 ? gold : paper;
+                        label(x + 22, y, std::to_string(player.rank), 21, 42, ink);
+                        label(x + 77, y, player.name, 21, 260, ink);
+                        label(x + 413, y, std::to_string(player.songs), 20, 68, muted, true);
+                        label(x + 568, y, std::to_string(player.points), 22, 131, ink, true);
+                    }
+                };
+                panel(40, "OVERALL", std::to_string(view.charts) + " ranked songs", view.overall, false);
+                panel(650, "SEASONAL", view.season.empty() ? "24 selected songs" : view.season, view.seasonal, true);
+                const std::string status = !net.enabled() ? "Ask staff to enable online scores" : view.busy ?
+                    "Syncing scores..." : view.fresh ? "Scores synced" : view.savedAt ?
+                    "Offline  /  showing saved standings" : "Sync unavailable";
+                label(42, 580, status, 23, 552, view.fresh ? paper : orange);
+                std::string info = std::to_string(view.records) + " cafe records   /   " +
+                                   std::to_string(view.queued) + " queued";
+                if (view.rejected)
+                    info += "   /   " + std::to_string(view.rejected) + " refused";
+                if (view.cacheError)
+                    info += "   /   SD cache failed";
+                label(1238, 582, info, 19, 616, muted, true);
+                label(42, 620, "One placement per song. Scan the QR after playing to join.", 18, 1140, muted);
+                hints({{glyphAccept, "SYNC SCORES"}, {glyphBack, tr("BACK")}});
             } else if (screen == Screen::Sections && song) {
                 wall(ui, ink::crt);
                 text(58, 24, tr("PRACTICE"), stencil(60, ink::chrome, {116, 122, 138, 255}));
@@ -5556,7 +5628,9 @@ int main(int argc, char **argv) {
                     }
                     const auto &e = entries[selected];
                     rect(912, 112, 336, 523, {33, 26, 42, 255});
-                    lineText(930, 130, "NOW SELECTED", 15, 284, orange);
+                    lineText(930, 130, "NOW SELECTED", 15, 162, orange);
+                    if (song && song->folder == e.folder && net.enabled() && net.seasonSong(hashOf(*song)))
+                        lineText(1124, 130, "SEASON", 15, 102, {255,211,75,255});
                     const auto fullName = plainTitle(e.name);
                     const float titleSize = fitSize(fullName, body(30), 298);
                     if (titleSize < 19 && fullName.find(' ') != std::string::npos) {
@@ -5597,6 +5671,12 @@ int main(int argc, char **argv) {
                         std::string part = parts.empty() ? "Guitar" : parts[0];
                         for (const auto &p : parts) if (partIndex(p)==settings.part) part=p;
                         const int diff = nearestDifficulty(*song,part,settings.difficulty);
+                        if (net.enabled()) {
+                            const int high = net.cafeBest(hashOf(*song), part, diff);
+                            if (high > 0)
+                                lineText(930, 609, "Cafe best  /  " + part + " " + difficultyName(diff) + "  " +
+                                         std::to_string(high), 15, 296, {255,211,75,255});
+                        }
                         if (const auto *best=scores.find(song->folder.filename().string(),part,diff))
                             bestLine(932,587,*best,cream,15);
                         else lineText(930, 587, tr("not played on {} {}", tr(part), tr(difficultyName(diff))), 16, 300, muted);
@@ -7187,8 +7267,8 @@ int main(int argc, char **argv) {
                 rect(0, 0, W, H, {0, 0, 0, Uint8(210 * fade)});
             // Grade the finished frame before anything reads it back, so a
             // screenshot shows what the player actually sees.
-            // The CRT vignette obscures sleeves and labels at the edges of the grid.
-            if (screen == Screen::Library) look::flush();
+            // Keep edge labels readable on the grid and standings.
+            if (screen == Screen::Library || screen == Screen::Standings) look::flush();
             else grade(ui);
             if (screen == Screen::Notice) {
                 // Drawn after the grade so the vignette doesn't swallow the mascots in the corners.
