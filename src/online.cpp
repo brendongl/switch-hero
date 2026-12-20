@@ -464,20 +464,40 @@ struct Service::Impl {
             return false;
         }
     }
+    // Switch SD rename cannot overwrite an existing file. Keep the previous
+    // snapshot until the new one has a final name, even across a power cut.
+    bool saveSnapshot(const json &data) const {
+        const auto path = dir + "standings.json", tmp = path + ".tmp", backup = path + ".previous";
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        out << data.dump();
+        out.close();
+        if (!out.good()) {
+            std::remove(tmp.c_str());
+            return false;
+        }
+        std::error_code ec;
+        const bool hadCache = fs::exists(path, ec);
+        if (hadCache) {
+            std::remove(backup.c_str());
+            if (std::rename(path.c_str(), backup.c_str()) != 0) {
+                std::remove(tmp.c_str());
+                return false;
+            }
+        }
+        if (std::rename(tmp.c_str(), path.c_str()) != 0) {
+            if (hadCache)
+                std::rename(backup.c_str(), path.c_str());
+            std::remove(tmp.c_str());
+            return false;
+        }
+        std::remove(backup.c_str());
+        return true;
+    }
     void syncNow() {
         const auto counts = retryPending();
         const auto res = request("GET", "/api/switch-hero/console/sync", "");
         const bool ok = res.status == 200 && loadStandings(res.body);
-        bool stored = false;
-        if (ok) {
-            const auto path = dir + "standings.json", tmp = path + ".tmp";
-            std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-            out << res.body.dump();
-            out.close();
-            stored = out.good() && std::rename(tmp.c_str(), path.c_str()) == 0;
-            if (!stored)
-                std::remove(tmp.c_str());
-        }
+        const bool stored = ok && saveSnapshot(res.body);
         std::lock_guard<std::mutex> l(mx);
         syncView.busy = false;
         syncView.fresh = ok;
@@ -556,10 +576,10 @@ void Service::init(const std::string &dirIn, const std::string &sharedConfig) {
             if (!line.empty())
                 m.rankedHashes.insert(line), m.rankedKnown = true;
     }
-    {
-        std::ifstream saved(m.dir + "standings.json");
-        if (saved)
-            m.loadStandings(json::parse(saved, nullptr, false));
+    for (const char *name : {"standings.json", "standings.json.previous"}) {
+        std::ifstream saved(m.dir + name);
+        if (saved && m.loadStandings(json::parse(saved, nullptr, false)))
+            break;
     }
     if (!netinit::acquire())
         return;

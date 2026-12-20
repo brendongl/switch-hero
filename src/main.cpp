@@ -5074,7 +5074,7 @@ int main(int argc, char **argv) {
                     }
                 };
                 panel(40, "OVERALL", std::to_string(view.charts) + " ranked songs", view.overall, false);
-                panel(650, "SEASONAL", view.season.empty() ? "24 selected songs" : view.season, view.seasonal, true);
+                panel(650, "SEASONAL", view.season.empty() ? "24 songs per season" : view.season, view.seasonal, true);
                 const std::string status = !net.enabled() ? "Ask staff to enable online scores" : view.busy ?
                     "Syncing scores..." : view.fresh ? "Scores synced" : view.savedAt ?
                     "Offline  /  showing saved standings" : "Sync unavailable";
